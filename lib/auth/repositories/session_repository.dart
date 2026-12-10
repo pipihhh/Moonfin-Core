@@ -82,6 +82,20 @@ import '../../preview/preview_mode.dart';
 
 enum SessionState { ready, restoring, switching }
 
+enum _ReauthStatus {
+  succeeded,
+  noCredentials,
+  invalidCredentials,
+  transientFailure,
+}
+
+class _ReauthResult {
+  final _ReauthStatus status;
+  final PrivateUser? user;
+
+  const _ReauthResult(this.status, {this.user});
+}
+
 class SessionRepository {
   static const List<String> _baseSupportedRemoteCommands = [
     'DisplayMessage',
@@ -326,18 +340,20 @@ class SessionRepository {
       return false;
     }
     final user = users[userIndex];
+    var currentUser = user;
 
     // A PIN-locked Silo profile without a live proof can't act yet: whoever
     // switches asks for the PIN first. At start-up this sends the
     // person to the server's user grid, where tapping the profile asks.
-    if (_siloTokens.needsPin(user)) {
+    if (_siloTokens.needsPin(currentUser)) {
       _logger.i('Silo profile $userId needs its PIN before it can be used');
       _setState(SessionState.ready);
       return false;
     }
 
     final token = await _credentialStore.getToken(serverId);
-    final accessToken = user.accessToken.isNotEmpty ? user.accessToken : token;
+    final accessToken =
+        currentUser.accessToken.isNotEmpty ? currentUser.accessToken : token;
 
     if (accessToken == null || accessToken.isEmpty) {
       _logger.w(
@@ -364,9 +380,9 @@ class SessionRepository {
     // the stored access token alone can't refresh.
     _siloTokens.putLogin(
       client: client,
-      user: user,
+      user: currentUser,
       accessToken: accessToken,
-      onEnded: () => _onSiloLoginEnded(serverId, userId, user.name),
+      onEnded: () => _onSiloLoginEnded(serverId, userId, currentUser.name),
     );
     siloClientOf(client)?.onProfileProofRejected = () =>
         _onSiloProofRejected(serverId, userId);
@@ -390,17 +406,29 @@ class SessionRepository {
         validatedUser = await client.usersApi.getCurrentUser();
       } on DioException catch (e) {
         if (e.response?.statusCode == 401) {
-          _logger.w('Stored access token was rejected. Logging out.');
-          // Point the teardown at this session so it removes the right
-          // stored credentials.
-          _forgetUnrememberedPinOfActive();
-          _activeServerId = serverId;
-          _activeUserId = userId;
-          await destroyCurrentSession(tokenKnownInvalid: true);
-          appRouter.go(
-            '${Destinations.login}?serverId=$serverId&username=${Uri.encodeComponent(user.name)}',
+          final reauth = await _reauthenticateWithStoredCredentials(
+            client: client,
+            server: server,
+            user: currentUser,
           );
-          return false;
+          if (reauth.status == _ReauthStatus.succeeded && reauth.user != null) {
+            currentUser = reauth.user!;
+            try {
+              validatedUser = await client.usersApi.getCurrentUser();
+            } catch (_) {}
+          } else {
+            _logger.w('Stored access token was rejected. Logging out.');
+            // Point the teardown at this session so it removes the right
+            // stored credentials.
+            _forgetUnrememberedPinOfActive();
+            _activeServerId = serverId;
+            _activeUserId = userId;
+            await destroyCurrentSession(tokenKnownInvalid: true);
+            appRouter.go(
+              '${Destinations.login}?serverId=$serverId&username=${Uri.encodeComponent(currentUser.name)}',
+            );
+            return false;
+          }
         }
         // Anything else is the server being unreachable, and startup still
         // has to reach the offline experience.
@@ -426,25 +454,37 @@ class SessionRepository {
     _bindCapabilityReporting(client);
     _bindPluginEventHandling(client);
     _bindAccessChanges(client);
-    userDataSync.bindTo(_socketHandler.events, userId: userId);
+    userDataSync.bindTo(_socketHandler.events, userId: currentUser.id);
     _refreshCarBrowseTree(signedIn: true);
 
-    if (serverId != _activeServerId || userId != _activeUserId) {
+    if (serverId != _activeServerId || currentUser.id != _activeUserId) {
       _forgetUnrememberedPinOfActive();
     }
     _activeServerId = serverId;
-    _activeUserId = userId;
+    _activeUserId = currentUser.id;
 
     // A Silo profile records when it was last used: the account switcher
     // sorts by it, and another server's rows read the most recent one.
-    var activeUser = user;
-    if (user.isSiloProfile) {
-      activeUser = user.copyWith(lastUsed: DateTime.now());
+    var activeUser = currentUser;
+    if (activeUser.isSiloProfile) {
+      activeUser = activeUser.copyWith(lastUsed: DateTime.now());
       await _authStore.putUser(activeUser);
+    }
+    if (_supportsPasswordReauth(server.serverType) &&
+        username != null &&
+        username.isNotEmpty &&
+        password != null) {
+      await _credentialStore.saveToken(serverId, activeUser.accessToken);
+      await _credentialStore.saveCredentials(
+        serverId,
+        activeUser.id,
+        StoredCredentials(username: username, password: password),
+      );
+      await _credentialStore.deleteLoginDraft(serverId);
     }
     _userRepository.setCurrentUser(activeUser);
     await _authPrefs.setLastServerId(serverId);
-    await _authPrefs.setLastUserId(userId);
+    await _authPrefs.setLastUserId(activeUser.id);
 
     // A server that said last time it has no plugin has nothing to sync yet,
     // and on a far away server the wait would run its full length.
@@ -460,7 +500,7 @@ class SessionRepository {
         );
     final Future<void> postLoginSyncFuture = _postLoginSync(
       client,
-      user,
+      activeUser,
       serverId,
       username,
       password,
@@ -560,6 +600,113 @@ class SessionRepository {
     }
   }
 
+  bool _supportsPasswordReauth(ServerType serverType) =>
+      serverType == ServerType.emby || serverType == ServerType.jellyfin;
+
+  /// Attempts a single silent re-authentication with cached credentials when
+  /// the server rejects an expired token. Never loops, so a changed password
+  /// costs at most one failed attempt and won't trip fail2ban jails.
+  Future<_ReauthResult> _reauthenticateWithStoredCredentials({
+    required MediaServerClient client,
+    required Server server,
+    required PrivateUser user,
+  }) async {
+    if (!_supportsPasswordReauth(server.serverType)) {
+      return const _ReauthResult(_ReauthStatus.noCredentials);
+    }
+
+    final credentials = await _credentialStore.getCredentials(
+      server.id,
+      user.id,
+    );
+    if (credentials == null) {
+      return const _ReauthResult(_ReauthStatus.noCredentials);
+    }
+
+    // Drop the rejected token before authenticating so the Emby/Jellyfin
+    // Authorization header does not carry a dead Token parameter.
+    final previousToken = client.accessToken;
+    client.accessToken = null;
+    try {
+      final result = await client.authApi.authenticateByName(
+        credentials.username,
+        credentials.password,
+      );
+      final newToken = result['AccessToken'] as String?;
+      final userJson = result['User'] as Map<String, dynamic>?;
+      final resolvedUserId =
+          userJson?['Id']?.toString() ?? result['UserId']?.toString() ?? user.id;
+      if (newToken == null || newToken.isEmpty) {
+        client.accessToken = previousToken;
+        return const _ReauthResult(_ReauthStatus.transientFailure);
+      }
+
+      final resolvedName = userJson?['Name'] as String? ?? user.name;
+      final imageTag =
+          (userJson?['PrimaryImageTag'] as String?) ??
+          ((userJson?['ImageTags'] as Map<String, dynamic>?)?['Primary']
+              as String?);
+      final policyJson = userJson?['Policy'] as Map<String, dynamic>?;
+      final policy =
+          policyJson == null ? null : UserPolicy.fromJson(policyJson);
+
+      final updatedUser = user.copyWith(
+        id: resolvedUserId,
+        name: resolvedName,
+        accessToken: newToken,
+        lastUsed: DateTime.now(),
+        imageTag: imageTag,
+        clearImageTag: imageTag == null || imageTag.isEmpty,
+        isAdministrator: policy?.isAdministrator ?? user.isAdministrator,
+        canDownload: policy?.enableContentDownloading ?? user.canDownload,
+        canManageSubtitles:
+            policy?.canFetchRemoteSubtitles ?? user.canManageSubtitles,
+        canManageCollections:
+            policy?.enableCollectionManagement ?? user.canManageCollections,
+        canManageLiveTv:
+            policy?.enableLiveTvManagement ?? user.canManageLiveTv,
+      );
+
+      client.accessToken = newToken;
+      client.userId = resolvedUserId;
+      await _authStore.putUser(updatedUser);
+      await _credentialStore.saveToken(server.id, newToken);
+      if (resolvedUserId != user.id) {
+        await _credentialStore.saveCredentials(
+          server.id,
+          resolvedUserId,
+          credentials,
+        );
+        await _credentialStore.deleteCredentials(server.id, user.id);
+      }
+      _logger.i(
+        'Re-authenticated ${updatedUser.name} on ${server.name} using cached credentials.',
+      );
+      return _ReauthResult(_ReauthStatus.succeeded, user: updatedUser);
+    } on DioException catch (e) {
+      client.accessToken = previousToken;
+      final statusCode = e.response?.statusCode;
+      if (statusCode == 401 || statusCode == 403) {
+        _logger.w(
+          'Cached credentials were rejected ($statusCode); clearing stored credentials.',
+        );
+        await _credentialStore.deleteCredentials(server.id, user.id);
+        await _credentialStore.deleteLoginDraft(server.id);
+        return const _ReauthResult(_ReauthStatus.invalidCredentials);
+      }
+      // Preserve credentials on transient network/server errors and prefill
+      // the login form so the user can retry without re-typing on TV.
+      await _credentialStore.saveLoginDraft(server.id, credentials);
+      _logger.w('Silent re-authentication failed transiently: ${e.message}');
+      return const _ReauthResult(_ReauthStatus.transientFailure);
+    } catch (e) {
+      client.accessToken = previousToken;
+      await _credentialStore.saveLoginDraft(server.id, credentials);
+      _logger.w('Silent re-authentication failed: $e');
+      return const _ReauthResult(_ReauthStatus.transientFailure);
+    }
+  }
+
   /// Reads the signed-in user from the server and keeps the stored user's
   /// permissions and the language preferences in step with it. Answers false
   /// when the server turned the login down and the session was ended.
@@ -568,6 +715,7 @@ class SessionRepository {
     PrivateUser user,
     String serverId, {
     ServerUser? preFetched,
+    bool allowReauth = true,
   }) async {
     try {
       final serverUser = preFetched ?? await client.usersApi.getCurrentUser();
@@ -623,6 +771,30 @@ class SessionRepository {
       }
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
+        final server = _serverRepository.getServer(serverId);
+        if (allowReauth && server != null) {
+          final reauth = await _reauthenticateWithStoredCredentials(
+            client: client,
+            server: server,
+            user: user,
+          );
+          if (reauth.status == _ReauthStatus.succeeded && reauth.user != null) {
+            final renewedUser = reauth.user!;
+            if (_activeServerId == serverId && _activeUserId == user.id) {
+              _activeUserId = renewedUser.id;
+              _userRepository.setCurrentUser(renewedUser);
+              if (!_socketSuspended) {
+                _socketHandler.connectTo(client);
+              }
+            }
+            return _refreshServerUser(
+              client,
+              renewedUser,
+              serverId,
+              allowReauth: false,
+            );
+          }
+        }
         _logger.w('Access token expired or unauthorized. Logging out.');
         await destroyCurrentSession(tokenKnownInvalid: true);
         appRouter.go(
@@ -938,6 +1110,7 @@ class SessionRepository {
       final logins = removed == null
           ? const <(String, SiloTokens?)>[]
           : _savedLogins(removed);
+      await _credentialStore.deleteServerCredentials(serverId);
       await _serverRepository.deleteServer(serverId);
       if (removed != null && logins.isNotEmpty) {
         unawaited(
@@ -1129,6 +1302,15 @@ class SessionRepository {
 
     if (serverId != null) {
       await _credentialStore.deleteToken(serverId);
+      // Explicit sign-out drops cached password credentials for this user;
+      // token-invalid teardown leaves them alone (rejected ones are already
+      // cleared by _reauthenticateWithStoredCredentials).
+      if (!tokenKnownInvalid) {
+        if (userId != null) {
+          await _credentialStore.deleteCredentials(serverId, userId);
+        }
+        await _credentialStore.deleteLoginDraft(serverId);
+      }
       // A profile whose account stays signed in stays listed, so the user
       // grid still offers every profile of the account.
       if (userId != null && !keepsSiloLogin) {

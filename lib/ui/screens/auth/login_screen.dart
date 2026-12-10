@@ -21,6 +21,7 @@ import '../../../auth/repositories/server_user_repository.dart';
 import '../../../auth/repositories/session_repository.dart';
 import '../../../auth/store/authentication_store.dart';
 import '../../../auth/store/client_certificate_store.dart';
+import '../../../auth/store/credential_store.dart';
 import '../../../data/services/media_server_client_factory.dart';
 import '../../../data/services/pin_guard.dart';
 import '../../../data/services/server_pin_service.dart';
@@ -174,6 +175,42 @@ class _LoginScreenState extends State<LoginScreen> {
   int _quickConnectGeneration = 0;
 
   bool get _isSilo => _server?.serverType == ServerType.silo;
+
+  CredentialStore? get _credentialStore =>
+      GetIt.instance.isRegistered<CredentialStore>()
+      ? GetIt.instance<CredentialStore>()
+      : null;
+
+  bool _supportsCredentialCache(Server? server) =>
+      server != null &&
+      (server.serverType == ServerType.emby ||
+          server.serverType == ServerType.jellyfin);
+
+  Future<void> _restoreLoginDraft(Server server) async {
+    if (!_supportsCredentialCache(server)) return;
+    final draft = await _credentialStore?.getLoginDraft(server.id);
+    if (draft == null || !mounted) return;
+
+    final currentUsername = _usernameController.text.trim();
+    if (currentUsername.isEmpty) {
+      _usernameController.text = draft.username;
+      if (_passwordController.text.isEmpty) {
+        _passwordController.text = draft.password;
+      }
+    } else if (currentUsername.toLowerCase() == draft.username.toLowerCase() &&
+        _passwordController.text.isEmpty) {
+      _passwordController.text = draft.password;
+    }
+  }
+
+  Future<void> _cacheLoginDraft(String username, String password) async {
+    final server = _server;
+    if (!_supportsCredentialCache(server) || username.isEmpty) return;
+    await _credentialStore?.saveLoginDraft(
+      server!.id,
+      StoredCredentials(username: username, password: password),
+    );
+  }
 
   bool get _hasUsername => widget.prefillUsername != null;
   bool get _hasPassword => widget.hasPassword;
@@ -346,6 +383,8 @@ class _LoginScreenState extends State<LoginScreen> {
       serverType: server.serverType,
       serverVersion: server.version,
     );
+
+    await _restoreLoginDraft(server);
 
     if (mounted) {
       final supportsQC = features.supportsQuickConnect;
@@ -694,7 +733,7 @@ class _LoginScreenState extends State<LoginScreen> {
     await _retrySignIn();
   }
 
-  void _finishLoginWithError(String message) {
+  void _finishLoginWithError(String message, {bool focusSignIn = false}) {
     setState(() {
       _isLoading = false;
       _errorMessage = message;
@@ -704,7 +743,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      (_hasPassword ? _passwordFocus : _signInFocus).requestFocus();
+      (focusSignIn || !_hasPassword ? _signInFocus : _passwordFocus)
+          .requestFocus();
     });
   }
 
@@ -867,8 +907,10 @@ class _LoginScreenState extends State<LoginScreen> {
             if (mounted) context.go(Destinations.home);
             return;
           }
-          _finishLoginWithError(l10n.loginFailed);
+          await _cacheLoginDraft(username, _passwordController.text);
+          _finishLoginWithError(l10n.loginFailed, focusSignIn: true);
         case ApiClientError(:final error, :final errorType, :final statusCode):
+          await _cacheLoginDraft(username, _passwordController.text);
           if (_maybeOpenWebDiagnosticsForFailure(
             targetUrl: _server?.address,
             errorType: errorType,
@@ -879,29 +921,41 @@ class _LoginScreenState extends State<LoginScreen> {
             setState(() => _isLoading = false);
             return;
           }
-          _finishLoginWithError(error);
+          _finishLoginWithError(
+            error,
+            focusSignIn: statusCode != 401 && statusCode != 403,
+          );
         case SignInForbidden():
+          await _cacheLoginDraft(username, _passwordController.text);
           _finishLoginWithError(l10n.loginForbidden);
         case ServerUnavailable():
-          _finishLoginWithError(l10n.serverUnavailable);
+          await _cacheLoginDraft(username, _passwordController.text);
+          _finishLoginWithError(l10n.serverUnavailable, focusSignIn: true);
         case SiloRequestRefused(:final failure):
           _finishLoginWithError(failure.message(l10n));
         case SiloChooseProfile(:final serverId):
           _openProfileChoice(serverId);
         case UntrustedCertificate():
+          await _cacheLoginDraft(username, _passwordController.text);
           _showUntrustedCertificate();
         case ClientCertificateRequired():
+          await _cacheLoginDraft(username, _passwordController.text);
           unawaited(_showClientCertificateRequired());
         case SiloPasswordChangeUnavailable():
           _finishLoginWithError(l10n.siloPasswordChangeUnavailable);
         case SiloPasswordChangedSignInAgain():
           _finishLoginWithError(l10n.siloPasswordChangedSignInAgain);
         default:
-          _finishLoginWithError(l10n.loginFailed);
+          await _cacheLoginDraft(username, _passwordController.text);
+          _finishLoginWithError(l10n.loginFailed, focusSignIn: true);
       }
     } catch (_) {
+      await _cacheLoginDraft(username, _passwordController.text);
       if (!mounted) return;
-      _finishLoginWithError(AppLocalizations.of(context).loginFailed);
+      _finishLoginWithError(
+        AppLocalizations.of(context).loginFailed,
+        focusSignIn: true,
+      );
     }
   }
 

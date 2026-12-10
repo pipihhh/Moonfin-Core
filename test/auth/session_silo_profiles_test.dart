@@ -76,6 +76,21 @@ class _Credentials extends Fake implements CredentialStore {
 
   @override
   Future<void> deleteToken(String serverId) async {}
+
+  @override
+  Future<StoredCredentials?> getCredentials(
+    String serverId,
+    String userId,
+  ) async => null;
+
+  @override
+  Future<void> deleteCredentials(String serverId, String userId) async {}
+
+  @override
+  Future<void> deleteServerCredentials(String serverId) async {}
+
+  @override
+  Future<void> deleteLoginDraft(String serverId) async {}
 }
 
 class _Socket extends Fake implements SocketHandler {

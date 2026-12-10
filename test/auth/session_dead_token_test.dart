@@ -33,16 +33,46 @@ DioException _unauthorized() => DioException(
 
 class _RejectingUsersApi extends Fake implements UsersApi {
   int calls = 0;
+  bool acceptFreshToken = false;
+  String? expectedToken;
+  String? Function()? readClientToken;
 
   @override
   Future<ServerUser> getCurrentUser() async {
     calls++;
+    if (acceptFreshToken &&
+        expectedToken != null &&
+        readClientToken?.call() == expectedToken) {
+      return const ServerUser(id: 'user-1', name: 'kis');
+    }
     throw _unauthorized();
   }
 }
 
 class _RecordingAuthApi extends Fake implements AuthApi {
   int logoutCalls = 0;
+  int authenticateCalls = 0;
+  String? lastUsername;
+  String? lastPassword;
+  String? tokenObservedDuringAuth;
+  String? Function()? readClientToken;
+  Future<Map<String, dynamic>> Function(String username, String password)?
+      onAuthenticate;
+
+  @override
+  Future<Map<String, dynamic>> authenticateByName(
+    String username,
+    String password,
+  ) async {
+    authenticateCalls++;
+    lastUsername = username;
+    lastPassword = password;
+    tokenObservedDuringAuth = readClientToken?.call();
+    if (onAuthenticate != null) {
+      return onAuthenticate!(username, password);
+    }
+    throw UnimplementedError();
+  }
 
   @override
   Future<void> logout() async {
@@ -66,9 +96,18 @@ class _PingSystemApi extends Fake implements SystemApi {
 }
 
 class _TestClient extends Fake implements MediaServerClient {
+  _TestClient({this.type = ServerType.jellyfin}) {
+    usersApiFake.readClientToken = () => accessToken;
+    authApiFake.readClientToken = () => accessToken;
+  }
+
+  final ServerType type;
   final usersApiFake = _RejectingUsersApi();
   final authApiFake = _RecordingAuthApi();
   final systemApiFake = _PingSystemApi(true);
+
+  @override
+  ServerType get serverType => type;
 
   @override
   String? accessToken;
@@ -87,7 +126,10 @@ class _TestClient extends Fake implements MediaServerClient {
 }
 
 class _TestClientFactory extends Fake implements MediaServerClientFactory {
-  final client = _TestClient();
+  _TestClientFactory({ServerType type = ServerType.jellyfin})
+    : client = _TestClient(type: type);
+
+  final _TestClient client;
   int removedClients = 0;
 
   @override
@@ -107,13 +149,24 @@ class _TestClientFactory extends Fake implements MediaServerClientFactory {
 }
 
 class _TestAuthStore extends Fake implements AuthenticationStore {
-  final PrivateUser user;
+  PrivateUser user;
   int removedUsers = 0;
+  int putUsers = 0;
 
   _TestAuthStore(this.user);
 
   @override
   List<PrivateUser> getUsers(String serverId) => [user];
+
+  @override
+  PrivateUser? getUser(String serverId, String userId) =>
+      user.id == userId ? user : null;
+
+  @override
+  Future<void> putUser(PrivateUser updated) async {
+    putUsers++;
+    user = updated;
+  }
 
   @override
   Future<void> removeUser(String serverId, String userId) async {
@@ -137,17 +190,76 @@ class _TestAuthPrefs extends Fake implements AuthenticationPreferences {
 
 class _TestCredentialStore extends Fake implements CredentialStore {
   int deletedTokens = 0;
+  final Map<String, String> tokens = {};
+  final Map<String, StoredCredentials> credentials = {};
+  final Map<String, StoredCredentials> drafts = {};
 
   @override
-  Future<String?> getToken(String serverId) async => 'stored-token';
+  Future<void> saveToken(String serverId, String token) async {
+    tokens[serverId] = token;
+  }
+
+  @override
+  Future<String?> getToken(String serverId) async =>
+      tokens[serverId] ?? 'stored-token';
 
   @override
   Future<void> deleteToken(String serverId) async {
     deletedTokens++;
+    tokens.remove(serverId);
+  }
+
+  @override
+  Future<void> saveCredentials(
+    String serverId,
+    String userId,
+    StoredCredentials value,
+  ) async {
+    credentials['${serverId}_$userId'] = value;
+  }
+
+  @override
+  Future<StoredCredentials?> getCredentials(
+    String serverId,
+    String userId,
+  ) async => credentials['${serverId}_$userId'];
+
+  @override
+  Future<void> deleteCredentials(String serverId, String userId) async {
+    credentials.remove('${serverId}_$userId');
+  }
+
+  @override
+  Future<void> deleteServerCredentials(String serverId) async {
+    credentials.removeWhere((k, _) => k.startsWith('${serverId}_'));
+    drafts.remove(serverId);
+  }
+
+  @override
+  Future<void> saveLoginDraft(String serverId, StoredCredentials value) async {
+    drafts[serverId] = value;
+  }
+
+  @override
+  Future<StoredCredentials?> getLoginDraft(String serverId) async =>
+      drafts[serverId];
+
+  @override
+  Future<void> deleteLoginDraft(String serverId) async {
+    drafts.remove(serverId);
   }
 }
 
 class _TestSocketHandler extends Fake implements SocketHandler {
+  @override
+  Stream<ServerWebSocketMessage> get events => const Stream.empty();
+
+  @override
+  Stream<void> get connections => const Stream.empty();
+
+  @override
+  void connectTo(MediaServerClient client) {}
+
   @override
   void disconnect() {}
 }
@@ -192,6 +304,18 @@ class _TestPluginSyncService extends Fake implements PluginSyncService {
     bool stopStream = true,
     bool keepIncompleteRecordings = false,
   }) {}
+
+  @override
+  bool isSyncInitializedForServer(
+    MediaServerClient client, {
+    String? serverId,
+  }) => true;
+
+  @override
+  bool isPluginKnownMissingForServer(
+    MediaServerClient client, {
+    String? serverId,
+  }) => true;
 }
 
 class _RecordingManager extends PlaybackManager {
@@ -397,4 +521,186 @@ void main() {
 
     expect(manager.stops, 1);
   });
+
+  test(
+    'an expired Emby token re-authenticates silently with cached credentials',
+    () async {
+      final server = Server(
+        id: 'emby-1',
+        name: 'My Emby',
+        address: 'https://emby.local',
+        version: '4.8.10',
+        serverType: ServerType.emby,
+        dateAdded: DateTime.utc(2026, 8, 21),
+      );
+      final user = PrivateUser(
+        id: 'user-1',
+        name: 'alice',
+        serverId: 'emby-1',
+        accessToken: 'expired-token',
+        lastUsed: DateTime.utc(2026, 8, 21),
+      );
+      final clientFactory = _TestClientFactory(type: ServerType.emby);
+      clientFactory.client.usersApiFake
+        ..acceptFreshToken = true
+        ..expectedToken = 'fresh-token';
+      clientFactory.client.authApiFake.onAuthenticate = (username, password) async {
+        expect(username, 'alice');
+        expect(password, 's3cr3t');
+        return {
+          'AccessToken': 'fresh-token',
+          'User': {'Id': 'user-1', 'Name': 'alice'},
+        };
+      };
+      final credentialStore = _TestCredentialStore();
+      await credentialStore.saveCredentials(
+        'emby-1',
+        'user-1',
+        const StoredCredentials(username: 'alice', password: 's3cr3t'),
+      );
+      final authStore = _TestAuthStore(user);
+      final repo = SessionRepository(
+        authStore,
+        _TestAuthPrefs(),
+        credentialStore,
+        clientFactory,
+        _TestSocketHandler(),
+        _TestServerRepository(server),
+        _TestUserRepository(),
+        _TestPluginSyncService(),
+      );
+
+      final ok = await repo.switchCurrentSession(
+        serverId: 'emby-1',
+        userId: 'user-1',
+        validateToken: true,
+      );
+
+      expect(ok, isTrue);
+      expect(clientFactory.client.authApiFake.authenticateCalls, 1);
+      expect(
+        clientFactory.client.authApiFake.tokenObservedDuringAuth,
+        isNull,
+        reason: 'expired token must be cleared before AuthenticateByName',
+      );
+      expect(clientFactory.client.accessToken, 'fresh-token');
+      expect(authStore.user.accessToken, 'fresh-token');
+      expect(credentialStore.tokens['emby-1'], 'fresh-token');
+      expect(credentialStore.deletedTokens, 0);
+      expect(authStore.removedUsers, 0);
+    },
+  );
+
+  test(
+    'cached Emby credentials rejected with 401 are cleared and log out once',
+    () async {
+      final server = Server(
+        id: 'emby-1',
+        name: 'My Emby',
+        address: 'https://emby.local',
+        version: '4.8.10',
+        serverType: ServerType.emby,
+        dateAdded: DateTime.utc(2026, 8, 21),
+      );
+      final user = PrivateUser(
+        id: 'user-1',
+        name: 'alice',
+        serverId: 'emby-1',
+        accessToken: 'expired-token',
+        lastUsed: DateTime.utc(2026, 8, 21),
+      );
+      final clientFactory = _TestClientFactory(type: ServerType.emby);
+      clientFactory.client.authApiFake.onAuthenticate = (_, _) async {
+        throw _unauthorized();
+      };
+      final credentialStore = _TestCredentialStore();
+      await credentialStore.saveCredentials(
+        'emby-1',
+        'user-1',
+        const StoredCredentials(username: 'alice', password: 'old-password'),
+      );
+      await credentialStore.saveLoginDraft(
+        'emby-1',
+        const StoredCredentials(username: 'alice', password: 'old-password'),
+      );
+      final authStore = _TestAuthStore(user);
+      final repo = SessionRepository(
+        authStore,
+        _TestAuthPrefs(),
+        credentialStore,
+        clientFactory,
+        _TestSocketHandler(),
+        _TestServerRepository(server),
+        _TestUserRepository(),
+        _TestPluginSyncService(),
+      );
+
+      final ok = await repo.switchCurrentSession(
+        serverId: 'emby-1',
+        userId: 'user-1',
+        validateToken: true,
+      );
+
+      expect(ok, isFalse);
+      expect(clientFactory.client.authApiFake.authenticateCalls, 1);
+      expect(
+        await credentialStore.getCredentials('emby-1', 'user-1'),
+        isNull,
+        reason: 'rejected credentials must be cleared to avoid retry loops',
+      );
+      expect(await credentialStore.getLoginDraft('emby-1'), isNull);
+      expect(authStore.removedUsers, 1);
+    },
+  );
+
+  test(
+    'transient error during silent Emby re-auth preserves cached credentials',
+    () async {
+      final server = Server(
+        id: 'emby-1',
+        name: 'My Emby',
+        address: 'https://emby.local',
+        version: '4.8.10',
+        serverType: ServerType.emby,
+        dateAdded: DateTime.utc(2026, 8, 21),
+      );
+      final user = PrivateUser(
+        id: 'user-1',
+        name: 'alice',
+        serverId: 'emby-1',
+        accessToken: 'expired-token',
+        lastUsed: DateTime.utc(2026, 8, 21),
+      );
+      final clientFactory = _TestClientFactory(type: ServerType.emby);
+      clientFactory.client.authApiFake.onAuthenticate = (_, _) async {
+        throw DioException(
+          requestOptions: RequestOptions(path: '/Users/AuthenticateByName'),
+          type: DioExceptionType.connectionTimeout,
+        );
+      };
+      final credentialStore = _TestCredentialStore();
+      const creds = StoredCredentials(username: 'alice', password: 's3cr3t');
+      await credentialStore.saveCredentials('emby-1', 'user-1', creds);
+      final repo = SessionRepository(
+        _TestAuthStore(user),
+        _TestAuthPrefs(),
+        credentialStore,
+        clientFactory,
+        _TestSocketHandler(),
+        _TestServerRepository(server),
+        _TestUserRepository(),
+        _TestPluginSyncService(),
+      );
+
+      final ok = await repo.switchCurrentSession(
+        serverId: 'emby-1',
+        userId: 'user-1',
+        validateToken: true,
+      );
+
+      expect(ok, isFalse);
+      expect(await credentialStore.getCredentials('emby-1', 'user-1'), creds);
+      expect(await credentialStore.getLoginDraft('emby-1'), creds);
+    },
+  );
 }

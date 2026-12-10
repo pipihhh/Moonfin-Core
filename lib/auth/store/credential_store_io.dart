@@ -66,6 +66,104 @@ class CredentialStoreImpl implements CredentialStore {
   }
 
   @override
+  Future<void> saveCredentials(
+    String serverId,
+    String userId,
+    StoredCredentials credentials,
+  ) async {
+    try {
+      await _storage.write(
+        key: CredentialStore.credentialsKey(serverId, userId),
+        value: credentials.toEncodedJson(),
+      );
+    } on Exception catch (_) {
+      _markUnavailable();
+    }
+  }
+
+  @override
+  Future<StoredCredentials?> getCredentials(
+    String serverId,
+    String userId,
+  ) async {
+    try {
+      final raw = await _storage.read(
+        key: CredentialStore.credentialsKey(serverId, userId),
+      );
+      return StoredCredentials.fromEncodedJson(raw);
+    } on Exception catch (_) {
+      _markUnavailable();
+      return null;
+    }
+  }
+
+  @override
+  Future<void> deleteCredentials(String serverId, String userId) async {
+    try {
+      await _storage.delete(
+        key: CredentialStore.credentialsKey(serverId, userId),
+      );
+    } on Exception catch (_) {
+      _markUnavailable();
+    }
+  }
+
+  @override
+  Future<void> deleteServerCredentials(String serverId) async {
+    try {
+      final prefix = CredentialStore.serverCredentialsPrefix(serverId);
+      final draftKey = CredentialStore.loginDraftKey(serverId);
+      final all = await _storage.readAll();
+      for (final key in all.keys) {
+        if (key.startsWith(prefix) || key == draftKey) {
+          await _storage.delete(key: key);
+        }
+      }
+    } on Exception catch (_) {
+      _markUnavailable();
+    }
+  }
+
+  @override
+  Future<void> saveLoginDraft(
+    String serverId,
+    StoredCredentials credentials,
+  ) async {
+    try {
+      await _storage.write(
+        key: CredentialStore.loginDraftKey(serverId),
+        value: credentials.toEncodedJson(),
+      );
+    } on Exception catch (_) {
+      _markUnavailable();
+    }
+  }
+
+  @override
+  Future<StoredCredentials?> getLoginDraft(String serverId) async {
+    try {
+      final raw = await _storage.read(
+        key: CredentialStore.loginDraftKey(serverId),
+      );
+      return StoredCredentials.fromEncodedJson(raw);
+    } on Exception catch (_) {
+      _markUnavailable();
+      return null;
+    }
+  }
+
+  @override
+  Future<void> deleteLoginDraft(String serverId) async {
+    try {
+      await _storage.delete(
+        key: CredentialStore.loginDraftKey(serverId),
+      );
+    } on Exception catch (_) {
+      _markUnavailable();
+    }
+  }
+
+  @override
   Future<void> clear() async {
     try {
       await _storage.deleteAll();

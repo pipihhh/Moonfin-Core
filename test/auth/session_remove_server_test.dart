@@ -68,6 +68,15 @@ class _Prefs extends Fake implements AuthenticationPreferences {
 class _Credentials extends Fake implements CredentialStore {
   @override
   Future<void> deleteToken(String serverId) async {}
+
+  @override
+  Future<void> deleteCredentials(String serverId, String userId) async {}
+
+  @override
+  Future<void> deleteServerCredentials(String serverId) async {}
+
+  @override
+  Future<void> deleteLoginDraft(String serverId) async {}
 }
 
 class _Socket extends Fake implements SocketHandler {
