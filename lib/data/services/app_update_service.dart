@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -47,7 +48,16 @@ class AppUpdateService {
   AppUpdateService(this._store, this._userPreferences);
 
   static const _latestReleaseHost = 'api.github.com';
-  static const _latestReleasePath = '/repos/Moonfin-Client/Moonfin-Core/releases/latest';
+  static const _defaultReleaseRepo = 'pipihhh/Moonfin-Core';
+  static const _releaseRepoOverride = String.fromEnvironment('UPDATE_REPO');
+  static String get releaseRepo {
+    final trimmed = _releaseRepoOverride.trim();
+    return trimmed.isEmpty ? _defaultReleaseRepo : trimmed;
+  }
+
+  static String get _latestReleasePath => '/repos/$releaseRepo/releases/latest';
+  static String get _latestReleaseHtmlUrl =>
+      'https://github.com/$releaseRepo/releases/latest';
   static const _checkCooldown = Duration(hours: 24);
 
   static const _lastCheckMsKey = 'app_update_last_check_ms';
@@ -226,8 +236,7 @@ class AppUpdateService {
         return null;
       }
 
-      final htmlUrl = decoded['html_url']?.toString() ??
-          'https://github.com/Moonfin-Client/Moonfin-Core/releases/latest';
+      final htmlUrl = decoded['html_url']?.toString() ?? _latestReleaseHtmlUrl;
 
       final assetsJson = decoded['assets'];
       final assets = <_ReleaseAsset>[];
@@ -304,7 +313,11 @@ class AppUpdateService {
     return null;
   }
 
-  bool _isNewerVersion(String candidate, String current) {
+  bool _isNewerVersion(String candidate, String current) =>
+      isNewerVersion(candidate, current);
+
+  @visibleForTesting
+  static bool isNewerVersion(String candidate, String current) {
     final candidateParts = _parseSemverCore(candidate);
     final currentParts = _parseSemverCore(current);
     final maxLength = candidateParts.length > currentParts.length
@@ -321,11 +334,54 @@ class AppUpdateService {
         return false;
       }
     }
+
+    return _isNewerSuffix(candidate, current);
+  }
+
+  static bool _isNewerSuffix(String candidate, String current) {
+    final left = _parsePrereleaseSegments(candidate);
+    final right = _parsePrereleaseSegments(current);
+    if (left.isEmpty || right.isEmpty) {
+      return false;
+    }
+
+    final shared = left.length < right.length ? left.length : right.length;
+    for (var i = 0; i < shared; i++) {
+      final a = left[i];
+      final b = right[i];
+      if (a == b) continue;
+      final aNum = int.tryParse(a);
+      final bNum = int.tryParse(b);
+      if (aNum != null && bNum != null) {
+        return aNum > bNum;
+      }
+      return false;
+    }
+
+    // e.g. 3.1.2-pipihhh.1 > 3.1.2-pipihhh
+    if (left.length > right.length) {
+      final nextNum = int.tryParse(left[shared]);
+      return nextNum != null && nextNum > 0;
+    }
     return false;
   }
 
-  List<int> _parseSemverCore(String raw) {
-    final normalized = _normalizeVersion(raw);
+  static List<String> _parsePrereleaseSegments(String raw) {
+    final normalized = _normalizeVersionStatic(raw);
+    final withoutBuild = normalized.split('+').first;
+    final dashIndex = withoutBuild.indexOf('-');
+    if (dashIndex < 0 || dashIndex + 1 >= withoutBuild.length) {
+      return const [];
+    }
+    return withoutBuild
+        .substring(dashIndex + 1)
+        .split('.')
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
+
+  static List<int> _parseSemverCore(String raw) {
+    final normalized = _normalizeVersionStatic(raw);
     if (normalized.isEmpty) {
       return const [0, 0, 0];
     }
@@ -343,7 +399,9 @@ class AppUpdateService {
     return numbers;
   }
 
-  String _normalizeVersion(String? raw) {
+  String _normalizeVersion(String? raw) => _normalizeVersionStatic(raw);
+
+  static String _normalizeVersionStatic(String? raw) {
     if (raw == null) {
       return '';
     }

@@ -39,4 +39,36 @@ void main() {
       expect(AppUpdateService.isStoreInstaller('com.android.shell'), isFalse);
     });
   });
+
+  group('AppUpdateService.isNewerVersion', () {
+    test('compares semver core versions with custom identifiers', () {
+      expect(
+        AppUpdateService.isNewerVersion('v3.1.3-pipihhh', '3.1.2-pipihhh'),
+        isTrue,
+      );
+      expect(
+        AppUpdateService.isNewerVersion('3.1.2-pipihhh', '3.1.2-pipihhh'),
+        isFalse,
+      );
+      expect(
+        AppUpdateService.isNewerVersion('3.1.1-pipihhh', '3.1.2-pipihhh'),
+        isFalse,
+      );
+    });
+
+    test('compares custom suffix revisions when core version matches', () {
+      expect(
+        AppUpdateService.isNewerVersion('3.1.2-pipihhh.1', '3.1.2-pipihhh'),
+        isTrue,
+      );
+      expect(
+        AppUpdateService.isNewerVersion('3.1.2-pipihhh.2', '3.1.2-pipihhh.1'),
+        isTrue,
+      );
+      expect(
+        AppUpdateService.isNewerVersion('3.1.2-pipihhh.1', '3.1.2-pipihhh.2'),
+        isFalse,
+      );
+    });
+  });
 }

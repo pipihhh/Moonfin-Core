@@ -1,5 +1,7 @@
 part of '../settings_side_panel.dart';
 
+const _kForkRepoUrl = 'https://github.com/pipihhh/Moonfin-Core';
+
 class _AboutCategoryScreen extends StatelessWidget {
   const _AboutCategoryScreen();
 
@@ -40,10 +42,10 @@ class _AboutCategoryScreen extends StatelessWidget {
               _TvSettingsListTile(
                 leading: const Icon(Icons.code),
                 title: Text(l10n.sourceCode),
-                subtitle: Text(l10n.sourceCodeUrl),
+                subtitle: const Text(_kForkRepoUrl),
                 onTap: () => showQrOrLaunch(
                   context,
-                  url: 'https://github.com/Moonfin-Client/Moonfin-Core',
+                  url: _kForkRepoUrl,
                   title: l10n.sourceCode,
                 ),
               ),
@@ -53,7 +55,7 @@ class _AboutCategoryScreen extends StatelessWidget {
                 subtitle: Text(l10n.settingsReportAnIssueSubtitle),
                 onTap: () => showQrOrLaunch(
                   context,
-                  url: 'https://github.com/Moonfin-Client/Moonfin-Core/issues',
+                  url: '$_kForkRepoUrl/issues',
                   title: l10n.settingsReportAnIssue,
                 ),
               ),
@@ -114,8 +116,7 @@ class _AboutCategoryScreen extends StatelessWidget {
                 subtitle: Text(l10n.settingsOpenSourceLicenseNotices),
                 onTap: () => showQrOrLaunch(
                   context,
-                  url:
-                      'https://github.com/Moonfin-Client/Moonfin-Core/blob/main/LICENSE',
+                  url: '$_kForkRepoUrl/blob/main/LICENSE',
                   title: l10n.settingsLicenses,
                 ),
               ),
