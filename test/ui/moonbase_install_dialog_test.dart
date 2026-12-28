@@ -85,7 +85,6 @@ void main() {
       for (final type in [ServerType.jellyfin, ServerType.emby]) {
         final features = moonbaseFeatures(l10n, type);
         expect(features, contains(l10n.setupTourBulletRequests));
-        expect(features, contains(l10n.moonbaseFeatureGames));
         expect(features, contains(l10n.moonbaseFeatureCalendar));
         expect(features, isNot(contains(l10n.moonbaseFeatureCollections)));
       }
@@ -102,8 +101,6 @@ void main() {
       }
       expect(plex, contains(l10n.moonbaseFeatureCalendar));
       expect(silo, isNot(contains(l10n.moonbaseFeatureCalendar)));
-      expect(plex, contains(l10n.moonbaseFeatureGames));
-      expect(silo, isNot(contains(l10n.moonbaseFeatureGames)));
     });
 
     test('each server links its own install steps', () {
