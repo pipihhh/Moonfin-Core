@@ -125,36 +125,7 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
     private var externalPlayerChannel: MethodChannel? = null
     private var externalPlayerPendingResult: MethodChannel.Result? = null
     private var gamepadChannel: MethodChannel? = null
-    private var libretroBridge: LibretroBridge? = null
-    // Native path: constructed alongside libretroBridge in configureFlutterEngine
-    // (it needs that instance to reach nativeSetMask). Nullable rather than
-    // lateinit since dispatchKeyEvent can run before the engine is configured.
-    private var nativePad: NativePadInput? = null
-    // GameInputRouter is deliberately Android-free, so the Activity owns the
-    // registration and forwards.
-    private val gameInputManager by lazy {
-        getSystemService(Context.INPUT_SERVICE) as? InputManager
-    }
-
-    private val gameInputDeviceListener = object : InputManager.InputDeviceListener {
-        override fun onInputDeviceAdded(deviceId: Int) {}
-
-        override fun onInputDeviceRemoved(deviceId: Int) =
-            gameInputRouter.onDeviceRemoved(deviceId)
-
-        override fun onInputDeviceChanged(deviceId: Int) =
-            gameInputRouter.onDeviceChanged(deviceId)
-    }
-
-    private val gameInputRouter = GameInputRouter(object : GameInputRouter.Callbacks {
-        override fun onEmulatorButton(label: String, pressed: Boolean, device: Map<String, String>?) {
-            sendGamepadButton(label, pressed, device)
-        }
-
-        override fun onEmulatorKeyboard(keyCode: Int) = sendEmulatorKeyboardKey(keyCode)
-
-        override fun onNavigate(axis: String, direction: String) = sendGamepadNavigate(axis, direction)
-    })
+    private val padNavigation = PadNavigationRouter(::sendGamepadNavigate)
     private var watchNextChannel: MethodChannel? = null
     private var watchNextPublisher: WatchNextPublisher? = null
     private var previewChannelPublisher: PreviewChannelPublisher? = null
@@ -337,7 +308,6 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
             }
         }
         deepLinkFrom(intent)?.let { pendingDeepLink = it }
-        gameInputManager?.registerInputDeviceListener(gameInputDeviceListener, null)
     }
 
     // Left on, the engine hands the router the raw moonfin:// URI right after
@@ -387,30 +357,6 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         engineHandedToActivity = flutterEngine
-
-        val bridge = LibretroBridge(
-            flutterEngine,
-            onActiveChanged = { active -> nativePad?.setActive(active) },
-            onBeforeResume = { nativePad?.releaseHeldInput() },
-            onControllerTypeChanged = { nativePad?.onControllerTypeChanged() },
-        )
-        libretroBridge = bridge
-        nativePad = NativePadInput(
-            bridge,
-            handler,
-            this,
-            object : NativePadInput.Callbacks {
-                override fun onControllerMappingKey(keyCode: Int, device: Map<String, Any?>) =
-                    sendControllerMappingKey(keyCode, device)
-
-                override fun onControllerDiagnosticsAxes(payload: Map<String, Any?>) =
-                    sendControllerDiagnosticsAxes(payload)
-
-                override fun onControllerDiagnosticsButton(payload: Map<String, Any?>) =
-                    sendControllerDiagnosticsButton(payload)
-            },
-            remapsKeypadEnter = { remapsRemoteOk() },
-        )
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -509,51 +455,10 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
         )
         gamepadChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
-                "setActive" -> {
-                    gameInputRouter.setGameActive(call.argument<Boolean>("active") ?: false)
-                    result.success(true)
-                }
-                "setEmulatorControlsActive" -> {
-                    gameInputRouter.setEmulatorControlsActive(call.argument<Boolean>("active") ?: false)
-                    result.success(true)
-                }
                 "setNavigationEnabled" -> {
-                    gameInputRouter.setNavigationEnabled(call.argument<Boolean>("enabled") ?: false)
+                    padNavigation.setEnabled(call.argument<Boolean>("enabled") ?: false)
                     result.success(true)
                 }
-                "setControllerMapping" -> {
-                    nativePad?.setControllerMappings(call.argument<String>("mapping") ?: "{}")
-                    result.success(true)
-                }
-                "setControllerAssignments" -> {
-                    nativePad?.setControllerAssignments(call.argument<String>("assignments") ?: "{}")
-                    result.success(true)
-                }
-                "setStickSnap" -> {
-                    val modes = call.argument<Map<String, String>>("modes") ?: emptyMap()
-                    nativePad?.setStickSnap(modes)
-                    result.success(true)
-                }
-                "setControllerMappingCapture" -> {
-                    nativePad?.setCapture(
-                        call.argument<Boolean>("active") ?: false,
-                        call.argument<String>("connectionId") ?: call.argument<String>("deviceId"),
-                    )
-                    result.success(true)
-                }
-                "setControllerDiagnostics" -> {
-                    nativePad?.setDiagnostics(
-                        call.argument<Boolean>("active") ?: false,
-                        call.argument<String>("connectionId"),
-                    )
-                    result.success(true)
-                }
-                "setOverlayOpen" -> {
-                    libretroBridge?.overlayOpen = call.argument<Boolean>("open") ?: false
-                    result.success(true)
-                }
-                "getGamepadDevices" -> result.success(gameInputRouter.gamepadDevices())
-                "getNativeGamepadDevices" -> result.success(nativePad?.nativeGamepadDevices() ?: emptyList<Any>())
                 else -> result.notImplemented()
             }
         }
@@ -956,27 +861,14 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
         }
     }
 
-    // Native libretro sessions are checked first and own the pad end-to-end:
-    // no binder IPC, no boxing, no Dart channel crossing per event (see
-    // NativePadInput). Everything else -- home screen navigation and
-    // EmulatorJS's WebView, which owns key focus but can't reliably read the
-    // Gamepad API -- goes through GameInputRouter, captured here at the top
-    // of the dispatch chain before any view sees it.
     override fun dispatchKeyEvent(rawEvent: KeyEvent): Boolean {
-        // Remapped before the game paths too, so the remote's OK is A in games.
         val event = RemoteOkKeyPolicy.remap(rawEvent, remapsRemoteOk())
-        val pad = nativePad
-        if (pad != null && pad.active && pad.onKey(event)) return true
-        if (gameInputRouter.onKeyEvent(event)) return true
-        // A native session decides for itself what a pad button does, so the
-        // gate waits for it to finish.
-        if (pad?.active != true && gameInputRouter.blocksNavigation(event)) return true
+        if (padNavigation.blocks(event)) return true
         // keyHandler is the gamepads_android plugin's registration
         // (GamepadsCompatibleActivity.registerKeyEventHandler), which forwards
         // to the xyz.luan/gamepads channel's Gamepads.normalizedEvents stream.
         // Verified before deleting the call: nothing in this app subscribes to
-        // that stream on Android -- GamepadNavigationScope.isSupported and
-        // native_game_player_screen's _readsGamepadsInDart both exclude
+        // that stream on Android -- GamepadNavigationScope.isSupported excludes
         // Android (that path is Windows/Linux only; Android reads pad buttons
         // as real key events here and the stick via registerMotionEventHandler
         // below, whose return value IS consulted). Its own return value was
@@ -988,29 +880,11 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        val pad = nativePad
-        if (pad != null && pad.active && pad.onMotion(event)) return true
-        if (gameInputRouter.onMotionEvent(event)) return true
+        padNavigation.onMotionEvent(event)
         if (motionHandler?.invoke(event) == true) {
             return true
         }
         return super.dispatchGenericMotionEvent(event)
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) nativePad?.releaseHeldInput()
-    }
-
-    override fun onPause() {
-        // Both before super, and both required. releaseHeldInput drops buttons
-        // physically held as the app goes away, so they cannot fire on resume.
-        // onHostPause pauses the core and drops the surface while the consumer
-        // is still alive, rather than after it has gone away - see
-        // LibretroBridge.onHostPause.
-        nativePad?.releaseHeldInput()
-        libretroBridge?.onHostPause()
-        super.onPause()
     }
 
     // The axis is "h" or "v" so Dart can tell which one a "none" recentre came
@@ -1021,49 +895,6 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
                 "onNavigate",
                 mapOf("axis" to axis, "direction" to direction),
             )
-        }
-    }
-
-    private fun sendGamepadButton(label: String, pressed: Boolean, device: Map<String, String>?) {
-        runOnUiThread {
-            gamepadChannel?.invokeMethod(
-                "onButton",
-                mapOf(
-                    "label" to label,
-                    "pressed" to pressed,
-                    "device" to device,
-                ),
-            )
-        }
-    }
-
-    private fun sendControllerMappingKey(keyCode: Int, device: Map<String, Any?>) {
-        runOnUiThread {
-            gamepadChannel?.invokeMethod(
-                "onControllerMappingKey",
-                mapOf(
-                    "keyCode" to keyCode,
-                    "device" to device,
-                ),
-            )
-        }
-    }
-
-    private fun sendControllerDiagnosticsAxes(payload: Map<String, Any?>) {
-        runOnUiThread {
-            gamepadChannel?.invokeMethod("onControllerDiagnosticsAxes", payload)
-        }
-    }
-
-    private fun sendControllerDiagnosticsButton(payload: Map<String, Any?>) {
-        runOnUiThread {
-            gamepadChannel?.invokeMethod("onControllerDiagnosticsButton", payload)
-        }
-    }
-
-    private fun sendEmulatorKeyboardKey(keyCode: Int) {
-        runOnUiThread {
-            gamepadChannel?.invokeMethod("onKeyboard", mapOf("keyCode" to keyCode))
         }
     }
 
@@ -1120,10 +951,6 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
 
     override fun onResume() {
         super.onResume()
-        // Re-attach the emulator's output surface on devices where Flutter's
-        // SurfaceProducer callbacks never fire (API 24-28). A no-op everywhere
-        // else - the bridge stands down as soon as it sees a real callback.
-        libretroBridge?.onHostResume()
         if (isInPictureInPictureMode) return
         dismissRunnable?.let {
             handler.removeCallbacks(it)
@@ -1184,21 +1011,6 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
     override fun onDestroy() {
         discoveryMulticastLock?.let { if (it.isHeld) it.release() }
         val shouldTerminateProcess = isFinishing && !isChangingConfigurations
-        // Process-wide InputManager registration: without this the listener
-        // keeps this Activity alive across every recreation.
-        gameInputManager?.unregisterInputDeviceListener(gameInputDeviceListener)
-        // A native game may still be running. When the process also dies below
-        // this is redundant but harmless; when it doesn't - e.g. the system
-        // destroys this stopped activity to reclaim memory while a foreground
-        // service (AudioService) keeps the process alive.
-        // Without it they leak into the next activity instance.
-        // stop() is idempotent, so calling it here even when nothing is loaded,
-        // or when killProcess() runs moments later, is safe.
-        libretroBridge?.stop()
-        // After stop(), so its onActiveChanged(false) can still reach
-        // setActive(false) on a live pad.
-        nativePad?.dispose()
-        nativePad = null
         dismissRunnable?.let { handler.removeCallbacks(it) }
         pendingCastTimeout?.let { handler.removeCallbacks(it) }
         val sessionManager = runCatching { castContext()?.sessionManager }.getOrNull()

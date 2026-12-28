@@ -12,7 +12,6 @@ ALLOW_PROVISIONING_UPDATES="${ALLOW_PROVISIONING_UPDATES:-1}"
 BUILD_APPSTORE_PKG="${BUILD_APPSTORE_PKG:-1}"
 BUILD_DMG_GITHUB="${BUILD_DMG_GITHUB:-1}"
 CLEAN_FLUTTER="${CLEAN_FLUTTER:-0}"
-FETCH_CORES="${FETCH_CORES:-1}"
 
 DEVELOPER_ID="${DEVELOPER_ID:-}"
 APP_SIGN_ID="${APP_SIGN_ID:-$DEVELOPER_ID}"
@@ -116,11 +115,6 @@ fi
 echo "Resolving packages..."
 flutter pub get
 
-if [ "$FETCH_CORES" = "1" ]; then
-  echo "Fetching bundled emulator cores..."
-  "$REPO_ROOT/macos/game_host/fetch_cores.sh"
-fi
-
 UNSIGNED=0
 if [ -z "$APP_SIGN_ID" ] && [ -z "$TEAM_ID" ]; then
   UNSIGNED=1
@@ -147,8 +141,8 @@ archive_app() {
   )
   if [ "$UNSIGNED" = "1" ]; then
     # Ad-hoc sign rather than skipping signing. Don't add CODE_SIGNING_REQUIRED=NO
-    # here, because the CocoaPods framework script and the embedded emulator cores
-    # both check it and leave their bundles unsigned, which then fails the final
+    # here, because the CocoaPods framework script checks it and leaves its
+    # bundles unsigned, which then fails the final
     # CodeSign of the app. Arm64 binaries also need at least an ad-hoc signature
     # to launch at all.
     cmd+=( CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" )

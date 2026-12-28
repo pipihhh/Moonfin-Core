@@ -27,8 +27,3 @@ indent_size = 3
 # Vendored upstream code keeps its own line endings
 [packages/flutter_inappwebview_windows/**]
 end_of_line = crlf
-
-# Vendored audio library, saving it shouldn't rewrite upstream whitespace
-[native/libretro_host/vendor/**]
-trim_trailing_whitespace = false
-insert_final_newline = false

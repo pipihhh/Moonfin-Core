@@ -18,8 +18,8 @@
 // moonfin/media_controls and gets the presses back on the same channel.
 class MediaControls {
  public:
-  // Carries a press from the system's thread to the runner's. WM_APP + 1 is
-  // native_game's and WM_APP + 2 is the runner's own.
+  // Carries a press from the system's thread to the runner's. WM_APP + 2 is
+  // the runner's own.
   static constexpr UINT kCommandMessage = WM_APP + 3;
 
   // |top_level| is the runner window, which owns the session and receives

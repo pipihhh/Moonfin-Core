@@ -353,10 +353,6 @@ flutter:
           weight: 500
         - asset: assets/fonts/ArchivoNarrow-Bold.ttf
           weight: 700
-    # The After Hours arcade's display face.
-    - family: Jersey10
-      fonts:
-        - asset: assets/fonts/Jersey10-Regular.ttf
 
 # The identity has to match Partner Center's Product identity page or the Store
 # rejects the upload.

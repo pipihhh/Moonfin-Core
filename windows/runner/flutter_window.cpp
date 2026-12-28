@@ -15,7 +15,7 @@ namespace {
 std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
     g_hdr_display_channel;
 
-// Posted after a nested WM_SIZE. WM_APP + 1 is native_game's.
+// Posted after a nested WM_SIZE.
 constexpr UINT kResyncViewMessage = WM_APP + 2;
 
 // Heartbeat that keeps the HDR companion windows in position - see the
@@ -250,14 +250,6 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
-
-  native_game_registrar_ = std::make_unique<flutter::PluginRegistrarWindows>(
-      flutter_controller_->engine()->GetRegistrarForPlugin("NativeGame"));
-
-  native_game_ = std::make_unique<NativeGame>(
-      flutter_controller_->engine()->messenger(),
-      native_game_registrar_->texture_registrar(),
-      native_game_registrar_.get());
 
   hdr_video_registrar_ = std::make_unique<flutter::PluginRegistrarWindows>(
       flutter_controller_->engine()->GetRegistrarForPlugin("HdrVideo"));

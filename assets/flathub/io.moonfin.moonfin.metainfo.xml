@@ -9,7 +9,7 @@
   </developer>
   <summary>Media client for self-hosted media servers</summary>
   <description>
-    <p>Moonfin is a media client for Jellyfin, Emby and Plex servers, built with Flutter. It's made for people who want a modern, customizable experience on every screen they own. Key features include customizable UI styles and themes on every screen, offline downloads, ebook support, retro game support, multi-server unified libraries, an integrated admin panel, Seerr integration, settings sync, Live TV and DVR, and so much more!</p>
+    <p>Moonfin is a media client for Jellyfin, Emby and Plex servers, built with Flutter. It's made for people who want a modern, customizable experience on every screen they own. Key features include customizable UI styles and themes on every screen, offline downloads, ebook support, multi-server unified libraries, an integrated admin panel, Seerr integration, settings sync, Live TV and DVR, and so much more!</p>
   </description>
   <url type="homepage">https://moonfin.io/</url>
   <url type="vcs-browser">https://github.com/Moonfin-Client/Moonfin-Core</url>

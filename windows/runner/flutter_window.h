@@ -11,7 +11,6 @@
 #include "hdr_overlay_window.h"
 #include "hdr_video_window.h"
 #include "media_controls.h"
-#include "native_game.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -57,10 +56,6 @@ class FlutterWindow : public Win32Window {
   bool hdr_sync_timer_running_ = false;
 
   std::unique_ptr<MediaControls> media_controls_;
-
-  // Native retro-game playback.
-  std::unique_ptr<flutter::PluginRegistrarWindows> native_game_registrar_;
-  std::unique_ptr<NativeGame> native_game_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

@@ -227,7 +227,7 @@ class _BlockingAudioOwner extends AudioOwnable {
   int calls = 0;
 
   @override
-  AudioProducer get audioProducerId => AudioProducer.game;
+  AudioProducer get audioProducerId => AudioProducer.mediaBarTrailer;
 
   @override
   Future<void> onAudioRevoked(RevokeReason reason) async {

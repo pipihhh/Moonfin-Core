@@ -1,6 +1,5 @@
 import Cocoa
 import FlutterMacOS
-import moonfin_game_host
 
 /// Keeps Intel Macs on Skia. Impeller became the macOS default in Flutter 3.47
 /// and garbles text, flickers and lags on Intel GPUs (flutter/flutter#191538).
@@ -190,11 +189,9 @@ class MainFlutterWindow: NSWindow {
   private var touchBridge: DirectTouchBridge?
   private var sfSymbolChannel: FlutterMethodChannel?
   private var downloadDirChannel: FlutterMethodChannel?
-  private var gameChannel: NativeGameChannel?
   private var aetherVideoChannel: AetherVideoChannel?
   private var nativePlayerChannel: NativeApplePlayerChannel?
   private var themeMusicChannel: AppleTvThemeMusicChannel?
-  private var arcadeSoundChannel: AppleArcadeSoundChannel?
   private var previewChannel: AppleTvPreviewChannel?
   // Retained so the security-scoped access stays open for the session.
   private var accessedDownloadURL: URL?
@@ -362,9 +359,6 @@ class MainFlutterWindow: NSWindow {
       }
     }
 
-    let gameRegistrar = flutterViewController.registrar(forPlugin: "moonfin_game_host")
-    self.gameChannel = NativeGameChannel(registrar: gameRegistrar)
-
     // AetherEngine playback: control/event channels plus the AppKitView video
     // surface factory. Same channel names as iOS, so the Dart backend is
     // shared unchanged.
@@ -388,7 +382,6 @@ class MainFlutterWindow: NSWindow {
     // Trailers, row previews and theme music, on the same channels the other
     // Apple platforms use.
     self.themeMusicChannel = AppleTvThemeMusicChannel(messenger: messenger)
-    self.arcadeSoundChannel = AppleArcadeSoundChannel(messenger: messenger)
     let previewRegistrar = flutterViewController.registrar(forPlugin: "moonfin_appletv_preview")
     self.previewChannel = AppleTvPreviewChannel(
       messenger: messenger, textures: previewRegistrar.textures)

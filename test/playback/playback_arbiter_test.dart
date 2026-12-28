@@ -33,22 +33,18 @@ void main() {
     }
   });
 
-  test('a game silences every other producer', () async {
-    await arbiter.acquire(AudioProducer.game);
+  test('main playback silences every other producer', () async {
+    await arbiter.acquire(AudioProducer.mainPlayback);
 
     expect(trailer.revocations, [RevokeReason.exclusive]);
     expect(preview.revocations, [RevokeReason.exclusive]);
     expect(themeMusic.revocations, [RevokeReason.exclusive]);
-    expect(video.revocations, [RevokeReason.exclusive]);
+    expect(video.revocations, isEmpty);
   });
 
-  test('ambient sound leaves a running game alone', () async {
-    final game = _Owner(AudioProducer.game);
-    arbiter.register(game);
-
+  test('ambient sound leaves main playback alone', () async {
     await arbiter.acquire(AudioProducer.mediaBarTrailer);
 
-    expect(game.revocations, isEmpty);
     expect(video.revocations, isEmpty);
     expect(preview.revocations, [RevokeReason.ambientHandoff]);
   });

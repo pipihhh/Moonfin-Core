@@ -47,7 +47,7 @@ Sign-in with a password or a code, Home, libraries, search, favorites, watched s
 
 Requests use Silo's own requests feature in place of Seerr, and Watch Parties use Silo's own watch party rooms. Settings sync, admin defaults, server messages, custom themes and MDBList and TMDB ratings need [Moonbase](https://github.com/Moonfin-Client/Plugin) for Silo, installed from Plugins > Catalog in Silo's admin pages.
 
-Live TV and DVR, music, playlists, remote control of other devices, the server admin panel (Silo's is in its web app) and retro games aren't available on Silo, so Moonfin hides them while a Silo server is active. Books, audiobooks, 4K requests and Silo's server-side download subscriptions aren't supported yet.
+Live TV and DVR, music, playlists, remote control of other devices, the server admin panel (Silo's is in its web app) aren't available on Silo, so Moonfin hides them while a Silo server is active. Books, audiobooks, 4K requests and Silo's server-side download subscriptions aren't supported yet.
 
 If a Silo server has a newer API than your version of Moonfin, Moonfin won't connect to it and asks you to update Moonfin.
 
@@ -75,7 +75,6 @@ If a Silo server has a newer API than your version of Moonfin, Moonfin won't con
 - **A mini player on desktop** that keeps the video playing in a bar along the bottom while you browse.
 - **Offline downloads** in original or smaller server-transcoded quality, with automatic folder organization, offline subtitles, automatic downloads of new episodes for the series you follow, and Smart downloads on phones and tablets that keep the next episodes of a show downloaded and clear them once watched. See [Downloads](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Downloads).
 - **Ebooks and audiobooks.** Read EPUB, MOBI, AZW/AZW3, PDF, and comic archives, with your reading progress synced to the server, search inside a book, and page fitting and zoom for comics. Play M4B audiobooks with chapter navigation.
-- **Retro games** browsed and played in-app from a server game library, with gamepad support, save states and battery saves that sync between devices, hardware rendering on Android, and RomM-backed libraries you browse with your own RomM account. See [Retro Games](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Retro-Games).
 - **Multi-server unified library** that merges several servers into one browsable, searchable UI, and can fold every server's movies and shows, Plex and Silo included, into one Movies and one TV Shows library.
 - **Library styles** for video, music, and book libraries, from the classic grid to a docked side panel, an immersive music hero, or a bookstore shelf.
 - **A setup wizard on first run** that asks how you want the app to look, with live previews built from your own artwork, and a Settings screen that previews each change live.
@@ -186,7 +185,6 @@ The deeper reference material lives in the [Wiki](https://github.com/Moonfin-Cli
 | [Features](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Features) | The full feature list, section by section |
 | [Playback and Codecs](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Playback-and-Codecs) | The backend per platform, the codec table, HDR, and audio passthrough |
 | [Downloads](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Downloads) | Original and transcoded downloads, quality presets, and storage paths |
-| [Retro Games](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Retro-Games) | Playing server game libraries in-app, cores, controllers, and save states |
 | [Installation](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Installation) | App store links first, then installing a release file by hand on every platform, and how updates work |
 | [Getting Started](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Getting-Started) | Connecting to your server, Quick Connect, the setup wizard, and the settings worth a look on day one |
 | [User Guide](https://github.com/Moonfin-Client/Moonfin-Core/wiki/User-Guide) | The player on touch, remote and keyboard, Live TV, casting and remote control, watch parties, Seerr requests, the Calendar, notifications, downloads, subtitle downloads, themes, parental controls, and Kids Mode |

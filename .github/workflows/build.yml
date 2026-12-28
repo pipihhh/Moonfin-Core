@@ -258,16 +258,6 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
 
-      # pod install, run by the builds below, resolves moonfin_game_host's
-      # vendored_frameworks glob, so the cores have to exist first or the app
-      # ships with none. The wrap step's no-JIT gate keeps the prebuilt cores
-      # App Store safe.
-      - name: Provision the bundled libretro cores
-        run: |
-          chmod +x ios/game_host/fetch_cores.sh ios/game_host/wrap_frameworks.sh
-          ./ios/game_host/fetch_cores.sh
-          ./ios/game_host/wrap_frameworks.sh
-
       - name: Build unsigned IPA
         if: ${{ inputs.distribution != 'testflight' }}
         run: |
@@ -1058,8 +1048,6 @@ jobs:
       - name: Select Xcode 27.2
         run: sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
 
-      # No libretro cores are fetched here, so the game host pod vendors none
-      # and the app links for the simulator.
       - name: Run XCTests
         run: |
           mkdir -p "$RUNNER_TEMP/apple-tests"

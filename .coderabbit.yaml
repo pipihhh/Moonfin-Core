@@ -30,7 +30,6 @@ reviews:
     - "!**/pubspec.lock"
     - "!**/Podfile.lock"
     - "!web/vendor/**"
-    - "!native/libretro_host/vendor/**"
     - "!tvos/Frameworks/**"
     - "!packages/rar_fork/web/unrar.min.js"
   path_instructions:

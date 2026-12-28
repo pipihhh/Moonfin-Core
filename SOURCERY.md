@@ -2,7 +2,7 @@
 
 Most contributors are volunteers. Be direct and friendly, explain why a change matters, and point to the existing code to follow. Use plain American English.
 
-Don't comment on generated or vendored files: `lib/l10n/app_localizations*.dart`, `**/*.g.dart`, `**/pubspec.lock`, `**/Podfile.lock`, `web/vendor/**`, `native/libretro_host/vendor/**`, `tvos/Frameworks/**` and `packages/rar_fork/web/unrar.min.js`.
+Don't comment on generated or vendored files: `lib/l10n/app_localizations*.dart`, `**/*.g.dart`, `**/pubspec.lock`, `**/Podfile.lock`, `web/vendor/**` and `packages/rar_fork/web/unrar.min.js`.
 
 ## Dart files (`**/*.dart`)
 

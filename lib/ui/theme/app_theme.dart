@@ -24,7 +24,6 @@ class AppTheme {
     'EightBitHero',
     'NotoSans',
     'Literata',
-    'Jersey10',
   };
 
   static String? _font(String? name) =>

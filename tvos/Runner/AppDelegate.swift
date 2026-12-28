@@ -46,9 +46,7 @@ class AppDelegate: FlutterAppDelegate {
     private var systemChannel: AppleTvSystemChannel?
     private var audioChannel: AppleTvAudioChannel?
     private var themeMusicChannel: AppleTvThemeMusicChannel?
-    private var arcadeSoundChannel: AppleArcadeSoundChannel?
     private var sfSymbolChannel: AppleTvSfSymbolChannel?
-    private var gameChannel: AppleTvGameChannel?
 
     override func application(
         _ application: UIApplication,
@@ -93,15 +91,9 @@ class AppDelegate: FlutterAppDelegate {
             messenger: flutterViewController.binaryMessenger)
         themeMusicChannel = AppleTvThemeMusicChannel(
             messenger: flutterViewController.binaryMessenger)
-        arcadeSoundChannel = AppleArcadeSoundChannel(
-            messenger: flutterViewController.binaryMessenger)
         sfSymbolChannel = AppleTvSfSymbolChannel(
             messenger: flutterViewController.binaryMessenger)
         setUpAppIconChannel(messenger: flutterViewController.binaryMessenger)
-        gameChannel = AppleTvGameChannel(
-            messenger: flutterViewController.binaryMessenger,
-            textures: flutterViewController,
-            rootViewController: flutterViewController)
 
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }
