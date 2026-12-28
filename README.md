@@ -169,12 +169,72 @@ Click-by-click steps for every platform are on [Installation](https://github.com
 Flutter stable 3.50 or newer is the one thing every platform needs (Dart 3.14 comes with it). Each target also needs its own toolchain: Android Studio with the SDK and NDK for Android, Xcode and CocoaPods for iOS and macOS, the flutter-tvos toolchain for Apple TV, Visual Studio and vcpkg for Windows, and a handful of development packages on Linux. Every Android command also takes a `--flavor`.
 
 ```bash
-git clone https://github.com/Moonfin-Client/Moonfin-Core.git
+git clone https://github.com/pipihhh/Moonfin-Core.git
 cd Moonfin-Core
 flutter pub get
 ```
 
 The per-platform build commands are on [Building from Source](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Building-from-Source).
+
+### 打包和发布安卓版(本 fork)
+
+在仓库根目录运行:
+
+```bash
+./release-android.sh --check   # 只检查环境、签名和版本号,不打包
+./release-android.sh           # 检查通过后打包
+```
+
+脚本能在 macOS 和 Linux 上运行。它先做检查,把缺的东西一次列全;通过后打包,再检查打出来的 APK 签名、包名和版本号对不对,不对就删掉 APK。成功后仓库根目录会有 `Moonfin_Android_v<版本>.apk` 和同名的 `.apk.sha256`,屏幕上会打印发布命令。脚本自己不会推送代码,也不会发布。
+
+#### 要准备的环境
+
+- Flutter 3.50.4(在 PATH 里,或用 `FLUTTER_BIN` 指向 `flutter` 可执行文件)
+- JDK 17(`JAVA_HOME` 不是 17 时脚本会在常见安装位置找,只在打包时临时使用)
+- Android SDK(`ANDROID_HOME`,或默认位置 `~/Library/Android/sdk`、`~/Android/Sdk`),其中装好:SDK 平台 34、35、36,build-tools 36.0.0,CMake 3.22.1,NDK 28.2.13676358
+- `git` 和 `curl`;发布时还要登录过的 [GitHub CLI](https://cli.github.com/)(`gh`)
+
+#### 签名文件
+
+两个文件,都已被 `.gitignore` 忽略,不要提交:
+
+- `android/app/release.keystore`:密钥库本身,文件名和位置固定。
+- `android/keystore.properties`:每行一个 `名字=值`,值不要加引号:
+
+```properties
+storeType=PKCS12
+storePassword=<密钥库密码>
+keyAlias=<密钥别名>
+keyPassword=<密钥密码>
+```
+
+`storeType` 按密钥库的实际类型填(`PKCS12` 或 `JKS`)。
+
+每个版本都必须用同一个密钥签名。安卓只允许签名相同的 APK 覆盖安装,换了密钥,已经装过的设备只能卸载重装,应用里的数据会丢。密钥丢了无法找回,所以要把这两个文件另外备份到仓库之外、打包电脑之外的安全地方。
+
+注意:直接运行 `flutter build` 或 `build-android.sh` 时,如果缺这两个文件,打包照样成功,但用的是调试签名,装不到已有版本上。发布用的包请用 `release-android.sh` 打。
+
+#### 改版本号
+
+改 `pubspec.yaml` 里的 `version:` 一行,格式是 `版本名+构建号`,例如 `3.2.0-pipihhh+30000170`。每次发布两个都要比上一次发布大:
+
+- 构建号(`+` 后面的数字)变大,安卓才允许覆盖安装。
+- 版本名变大,应用内才会提示更新。先比前面三段数字;数字相同时,在后缀后面加序号,如 `3.2.0-pipihhh` 之后是 `3.2.0-pipihhh.1`、`3.2.0-pipihhh.2`。
+
+改完要提交,脚本不接受有未提交改动的工作区(自动生成的 `lib/l10n/app_localizations*.dart` 除外)。
+
+#### 发布
+
+按脚本最后打印的命令执行:先推送当前提交,再用 `gh release create` 发布。发布要满足:
+
+- 标签就是版本名,不带 `v`,也不带 `+构建号`。
+- 附件是 `.apk` 和 `.apk.sha256` 两个文件。
+- 发成正式版本。草稿和预发布版本,应用内更新看不到。
+
+#### 装机和应用内更新
+
+- 第一次安装:把 APK 装到电视或手机上(U 盘、浏览器下载或 `adb install`),需要允许安装未知来源应用。包名是 `org.moonfin.androidtv.pipihhh`,可以和官方版 Moonfin 同时安装。
+- 应用内更新读 `pipihhh/Moonfin-Core` 的最新正式版本,版本名比已安装的新才提示。已安装的版本必须是用同一个密钥签名的,新包才能装上。通过应用商店安装的版本不走应用内更新。
 
 ## Documentation
 

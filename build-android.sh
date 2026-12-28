@@ -92,6 +92,11 @@ fi
 echo "APK created: $APK_SOURCE"
 echo "APK copied to root: $APK_OUTPUT"
 
+# Set SKIP_AAB=1 to stop here when no Play Store bundle is needed.
+if [ "${SKIP_AAB:-}" = "1" ]; then
+  exit 0
+fi
+
 stop_gradle_daemons_on_ci
 echo "Building Android App Bundle..."
 if ! "$FLUTTER" build appbundle --release \

@@ -95,6 +95,7 @@ app.*.map.json
 # Android APK artifacts
 /Moonfin-android.apk
 /Moonfin_Android_v*.apk
+/Moonfin_Android_v*.apk.sha256
 /Moonfin_Android_v*.aab
 /*.apk
 
