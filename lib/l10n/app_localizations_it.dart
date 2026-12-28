@@ -203,6 +203,40 @@ class AppLocalizationsIt extends AppLocalizations {
   String get profilePictureFailed => 'Couldn\'t update the profile picture';
 
   @override
+  String get avatarPickerTitle => 'Choose an avatar';
+
+  @override
+  String get avatarPickerSubtitle =>
+      'This becomes your profile picture on this server.';
+
+  @override
+  String get avatarPickerPeople => 'Persone';
+
+  @override
+  String get avatarPickerAnimals => 'Animals';
+
+  @override
+  String get avatarPickerUse => 'Use this avatar';
+
+  @override
+  String get avatarPickerUpdated => 'Profile picture updated';
+
+  @override
+  String get avatarPickerUploadPhoto => 'Upload a photo';
+
+  @override
+  String get avatarPickerNow => 'Ora';
+
+  @override
+  String get avatarPickerNew => 'New';
+
+  @override
+  String get avatarPickerYourPicture => 'Your picture now';
+
+  @override
+  String get avatarPickerKeepCurrent => 'Keep your current picture';
+
+  @override
   String get addUser => 'Aggiungi Utente';
 
   @override
@@ -276,6 +310,11 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get detailScreenStyleSubtitle =>
       'Come appare un film o una serie quando lo apri.';
+
+  @override
+  String detailScreenStyleTreeDescription(String themeName) {
+    return 'Used for music, books and playlists while $themeName\'s layout is on';
+  }
 
   @override
   String get detailScreenStyleMoonfin => 'Classica';
@@ -1901,6 +1940,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get downloadUnwatchedMovies => 'Tutti i film non visti';
 
   @override
+  String get downloadAllItems => 'All items';
+
+  @override
+  String get downloadUnwatchedItems => 'All unwatched items';
+
+  @override
   String get downloadScopeLoading => 'Caricamento elementi…';
 
   @override
@@ -2284,6 +2329,12 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get unknown => 'Sconosciuto';
+
+  @override
+  String get unknownSize => 'Unknown Size';
+
+  @override
+  String get unknownCodec => 'Codec Sconosciuto';
 
   @override
   String get playbackInformation => 'Informazioni Riproduzione';
@@ -2929,6 +2980,15 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
+  String get playerLoadingStream => 'Loading Stream...';
+
+  @override
+  String get playerStoppingPrevious => 'Stopping previous playback...';
+
+  @override
+  String get playerRestoringPosition => 'Restoring position...';
+
+  @override
   String get failedToLoadRecordings => 'Impossibile caricare le registrazioni';
 
   @override
@@ -3098,8 +3158,18 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
+  String seasonEpisodeRangeLabel(int season, int first, int last) {
+    return 'S$season:E$first-$last';
+  }
+
+  @override
   String episodeNumber(int number) {
     return 'Episodio $number';
+  }
+
+  @override
+  String episodeRangeLabel(int first, int last) {
+    return 'Episode $first-$last';
   }
 
   @override
@@ -5006,7 +5076,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get showDownloadsButton => 'Mostra Pulsante Media Salvati';
 
   @override
-  String get showLibrariesInToolbar => 'Mostra Librerie nella Barra Strumenti';
+  String get showLibrariesInButton => 'Mostra Librerie nella Barra Strumenti';
 
   @override
   String get showLibrariesIndividually => 'Mostra Librerie Separatamente';
@@ -5027,6 +5097,12 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get navbarColor => 'Colore Barra Navigazione';
+
+  @override
+  String get mediaBarOverlayColor => 'Colore Overlay';
+
+  @override
+  String get mediaBarOverlayOpacity => 'Opacità Overlay';
 
   @override
   String get gray => 'Grigio';
@@ -6705,11 +6781,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get crewSection => 'Troupe';
 
   @override
-  String ageValue(int age) {
-    return '$age anni';
-  }
-
-  @override
   String get noRequests => 'Nessuna richiesta';
 
   @override
@@ -6803,11 +6874,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get requestCollection => 'Richiedi Collezione';
 
   @override
-  String collectionMoviesSummary(int total, int available) {
-    return '$total film · $available disponibili';
-  }
-
-  @override
   String requestMoviesCount(int count) {
     return 'Richiedi $count film';
   }
@@ -6826,10 +6892,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String requestedMoviesPartial(int ok, int total) {
     return 'Richiesti $ok di $total film';
   }
-
-  @override
-  String get collectionAllRequested =>
-      'Tutti i film sono già disponibili o richiesti';
 
   @override
   String get reportIssue => 'Segnala Problema';
@@ -12504,6 +12566,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get contextMenuRemoveFromFavorites => 'Rimuovi dai preferiti';
 
   @override
+  String get contextMenuGoToSeason => 'Go to Season';
+
+  @override
   String get contextMenuGoToSeries => 'Vai alla serie';
 
   @override
@@ -13385,6 +13450,25 @@ class AppLocalizationsIt extends AppLocalizations {
   String get themeLayoutRestore => 'Restore my previous layout';
 
   @override
+  String get themeLayoutScreens => 'Details Page Layout';
+
+  @override
+  String get themeLayoutMediaBar => 'Media Bar Layout';
+
+  @override
+  String get themeScreenLayouts => 'Use the Theme\'s Layout';
+
+  @override
+  String themeMediaBarLayoutSubtitle(String themeName) {
+    return '$themeName lays out the media bar its own way, in place of the mode above';
+  }
+
+  @override
+  String themeScreenLayoutsSubtitle(String themeName) {
+    return '$themeName lays out this page its own way, in place of the style above';
+  }
+
+  @override
   String get themeEditor => 'Editor Temi';
 
   @override
@@ -13425,7 +13509,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Mostra poster personalizzabili che si espandono al focus. Disabilita per mostrare sempre la miniatura orizzontale.';
 
   @override
-  String get homeRowsAllRows => 'All rows';
+  String get homeRowsAllRows => 'Tutte le righe';
 
   @override
   String get homeRowsAllRowsTypeDescription =>
@@ -16200,6 +16284,14 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
+  String transcodeServerBitrateExceededWithValues(
+    String fileBitrate,
+    String maxBitrate,
+  ) {
+    return 'File bitrate ($fileBitrate) exceeds the streaming limit set on the server ($maxBitrate).';
+  }
+
+  @override
   String get transcodeBitrateHint =>
       'Suggerimento: aumenta \'Bitrate Massimo\' nelle impostazioni di Riproduzione per consentire lo streaming diretto.';
 
@@ -16285,6 +16377,16 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get playlistSortOptions => 'Opzioni Ordinamento Playlist';
+
+  @override
+  String playlistSortPill(String sort) {
+    return 'Sort: $sort';
+  }
+
+  @override
+  String playlistFilterPill(String filter) {
+    return 'Filter: $filter';
+  }
 
   @override
   String get resetSort => 'Ripristina Ordinamento';
@@ -16749,6 +16851,13 @@ class AppLocalizationsIt extends AppLocalizations {
       'Sostituisce tutte le miniature nella pagina dettagli Classica con la miniatura della serie';
 
   @override
+  String get minimalistEpisodeDetails => 'Minimalist Episode Details';
+
+  @override
+  String get minimalistEpisodeDetailsSubtitle =>
+      'Show each episode\'s description, runtime and progress on Minimalist\'s episode cards.';
+
+  @override
   String get hideHomeMediaDescription => 'Nascondi descrizione media';
 
   @override
@@ -16890,13 +16999,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get marqueePartOf => 'Part of';
 
   @override
-  String marqueeSeasonEpisode(int season, int episode) {
-    return 'S$season · E$episode';
+  String marqueeEpisodeNumber(int episode) {
+    return 'E$episode';
   }
 
   @override
-  String marqueeEpisodeNumber(int episode) {
-    return 'E$episode';
+  String marqueeEpisodeRange(int first, int last) {
+    return 'E$first-$last';
   }
 
   @override
@@ -17632,11 +17741,11 @@ class AppLocalizationsIt extends AppLocalizations {
   String get homeRows => 'Righe';
 
   @override
-  String get arrangeRows => 'Arrange Rows';
+  String get arrangeRows => 'Riordina Righe';
 
   @override
   String get arrangeRowsSubtitle =>
-      'Turn rows on and off and move them with Left and Right';
+      'Attiva o disattiva righe e muovile con Sinistra e Destra';
 
   @override
   String get homeRowsSubtitle =>
@@ -17670,6 +17779,21 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get advancedPlaybackSubtitle =>
       'Instradamento del lettore, lettori esterni e mpv';
+
+  @override
+  String get advancedPlaybackOpenInExternalPlayer => 'Open in External Player';
+
+  @override
+  String get advancedPlaybackTranscodeHigh =>
+      'Transcode Stream: High Quality (1080p)';
+
+  @override
+  String get advancedPlaybackTranscodeMedium =>
+      'Transcode Stream: Medium Quality (720p)';
+
+  @override
+  String get advancedPlaybackTranscodeLow =>
+      'Transcode Stream: Low Quality (480p)';
 
   @override
   String get settingsAccountSubtitle =>
@@ -18080,6 +18204,22 @@ class AppLocalizationsIt extends AppLocalizations {
       'Il server sta convertendo questo file così che questo dispositivo possa riprodurlo.';
 
   @override
+  String get playbackInfoNoteTranscodeVideoBitrate =>
+      'The server is converting the video to stay under the streaming limit.';
+
+  @override
+  String get playbackInfoNoteTranscodeAudioBitrate =>
+      'The server is converting the audio to stay under the streaming limit.';
+
+  @override
+  String get playbackInfoNoteTranscodeBothBitrate =>
+      'The server is converting the video and audio to stay under the streaming limit.';
+
+  @override
+  String get playbackInfoNoteTranscodeUnknownBitrate =>
+      'The server is converting this file to stay under the streaming limit.';
+
+  @override
   String get playbackInfoNoteOffline => 'Riproduzione di una copia scaricata.';
 
   @override
@@ -18218,10 +18358,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsApplePlayerUi => 'Lettore video';
-
-  @override
-  String get settingsApplePlayerUiDescription =>
-      'Il lettore nativo in stile Apple non ha i pulsanti Trasmetti, Ritardo audio e PiP, e il suo blocco della rotazione è disponibile solo in TV Live';
 
   @override
   String get settingsApplePlayerUiStandard => 'Standard';
@@ -20402,4 +20538,154 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get subtitleSyncStillRunning =>
       'The server is still syncing. The new timing shows the next time the subtitles load.';
+
+  @override
+  String get favoriteMoviesRow => 'Film Preferiti';
+
+  @override
+  String get favoriteSeriesRow => 'Serie Preferite';
+
+  @override
+  String get favoriteEpisodesRow => 'Episodi Preferiti';
+
+  @override
+  String get favoritePeopleRow => 'Persone Preferite';
+
+  @override
+  String get favoriteArtistsRow => 'Artisti Preferiti';
+
+  @override
+  String get favoriteMusicVideosRow => 'Video Musicali Preferiti';
+
+  @override
+  String get favoriteAlbumsRow => 'Album Preferiti';
+
+  @override
+  String get favoriteSongsRow => 'Brani Preferiti';
+
+  @override
+  String get imdbListsTitle => 'IMDb Lists';
+
+  @override
+  String get imdbListsSubtitle => 'Sort the IMDb chart rows.';
+
+  @override
+  String get tmdbListsTitle => 'TMDB Lists';
+
+  @override
+  String get tmdbListsSubtitle => 'Sort the TMDB chart rows.';
+
+  @override
+  String get tmdbListsNeedsKey =>
+      'TMDB API key must be configured in Moonbase settings to use this feature.';
+
+  @override
+  String get seerrRowsTitle => 'Seerr Rows';
+
+  @override
+  String get seerrRowsSubtitle => 'Configure Seerr Discovery Rows.';
+
+  @override
+  String get customRowsTitle => 'Custom Rows';
+
+  @override
+  String get customRowsSubtitle =>
+      'ADVANCED: Configure customized home rows from a variety of sources.';
+
+  @override
+  String get mediaTypeBadgesTitle => 'Media type badges';
+
+  @override
+  String get mediaTypeBadgesSubtitle =>
+      'Show MOVIE / SERIES labels on external home-row cards';
+
+  @override
+  String get refreshCustomRowsTitle => 'Refresh Custom Rows';
+
+  @override
+  String get refreshCustomRowsSubtitle =>
+      'Force a full update of the custom row caches.';
+
+  @override
+  String get refreshCustomRowsProgressTitle => 'Refreshing Custom Rows';
+
+  @override
+  String get refreshCustomRowsProgressBody =>
+      'Refreshing your custom rows and updating their caches...';
+
+  @override
+  String get refreshCustomRowsDone => 'Refreshed your custom rows.';
+
+  @override
+  String refreshCustomRowsFailed(String detail) {
+    return 'Failed to refresh custom rows: $detail';
+  }
+
+  @override
+  String get rewatchRowTitle => 'Rewatch';
+
+  @override
+  String get displayRewatchRow => 'Display Rewatch Row';
+
+  @override
+  String get displayRewatchRowSubtitle => 'Show Rewatch row in Home Sections';
+
+  @override
+  String get rewatchSortDescription =>
+      'Choose sorting method for completed items';
+
+  @override
+  String get rewatchSortRecentlyWatched => 'Recently Watched';
+
+  @override
+  String get rewatchSortRandom => 'Random';
+
+  @override
+  String get rewatchIncludeMovies => 'Include Movies';
+
+  @override
+  String get rewatchIncludeMoviesSubtitle =>
+      'Show watched movies in the rewatch row';
+
+  @override
+  String get rewatchIncludeShows => 'Include Shows';
+
+  @override
+  String get rewatchIncludeShowsSubtitle =>
+      'Show watched TV shows in the rewatch row';
+
+  @override
+  String get rewatchIncludeCollections => 'Include Collections';
+
+  @override
+  String get rewatchIncludeCollectionsSubtitle =>
+      'Show watched collections in the rewatch row';
+
+  @override
+  String get homeRowKindCollections => 'Collections row';
+
+  @override
+  String homeRowKindCollectionsFrom(String server) {
+    return 'Collections row from $server';
+  }
+
+  @override
+  String get homeRowKindGenres => 'Genres row';
+
+  @override
+  String get homeRowKindPlaylists => 'Playlists row';
+
+  @override
+  String get homeRowKindAudio => 'Audio row';
+
+  @override
+  String get stillWatchingPromptDescription =>
+      'Prompt to Continue Watching after X consecutive episodes.';
+
+  @override
+  String get audioRedetectTitle => 'Re-detect & apply recommended';
+
+  @override
+  String get audioRedetectSubtitle =>
+      'Re-run audio detection and reset to the recommended settings.';
 }

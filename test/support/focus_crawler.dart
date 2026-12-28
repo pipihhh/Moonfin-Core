@@ -60,6 +60,9 @@ Widget tvAppBuilder(BuildContext context, Widget? child) => TvUiScale(
 /// Lets focus moves, their scrolls and any lazily built rows land, without
 /// waiting on animations that never settle.
 Future<void> settleFocus(WidgetTester tester) async {
+  // A reveal scheduled after layout starts its ticker on the following
+  // frame. Give it that first tick before advancing the animation clock.
+  await tester.pump();
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
   await tester.pump();
@@ -76,11 +79,15 @@ Future<void> settleFocus(WidgetTester tester) async {
 /// no remote could, so when [repump] is given, a press that lost focus or
 /// focused something off screen is tried again on a fresh screen, from the
 /// start with arrows only, and dropped when it doesn't happen there.
+///
+/// With [arrowsFollowScreen], a Left that lands wholly to the right of where
+/// it started, or a Right wholly to the left, goes wrong too.
 Future<List<String>> crawlFocus(
   WidgetTester tester, {
   required Finder screen,
   bool Function(FocusNode node)? isTarget,
   Future<void> Function()? repump,
+  bool arrowsFollowScreen = false,
 }) async {
   final problems = <String>[];
   // Each press that went wrong, with what it said at the time.
@@ -148,13 +155,15 @@ Future<List<String>> crawlFocus(
     await settleFocus(tester);
   }
 
-  /// Puts focus back on [node]. A node swapped out since it was reached, a
-  /// rail closing for one, is walked back to along [path] from the start.
+  /// Puts focus back on [node]. A node that was swapped out since it was
+  /// reached, as when a rail closes, or that can't take focus from here, as
+  /// with chrome a scrolled page hides, is walked back to along [path] from
+  /// the start.
   Future<FocusNode?> goTo(FocusNode node, List<LogicalKeyboardKey> path) async {
     if (FocusManager.instance.primaryFocus == node) return node;
     if (_mounted(node)) {
       await jumpTo(node);
-      return FocusManager.instance.primaryFocus == node ? node : null;
+      if (FocusManager.instance.primaryFocus == node) return node;
     }
     if (!_mounted(start)) return null;
     await jumpTo(start);
@@ -194,6 +203,18 @@ Future<List<String>> crawlFocus(
           '${_describeFocusNode(now)} is focused off screen after '
               '${_describeKeys(steps)}',
         ));
+      }
+      if (arrowsFollowScreen && now != here && _mounted(here)) {
+        final wrongWay = key == LogicalKeyboardKey.arrowLeft
+            ? now.rect.left >= here.rect.right - 1
+            : key == LogicalKeyboardKey.arrowRight &&
+                  now.rect.right <= here.rect.left + 1;
+        if (wrongWay) {
+          problems.add(
+            '${_describeKeys(steps)} moves the wrong way, from '
+            '${_describeFocusNode(here)} to ${_describeFocusNode(now)}',
+          );
+        }
       }
       if (!reached.containsKey(now)) {
         reached[now] = steps;

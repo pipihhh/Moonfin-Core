@@ -52,7 +52,7 @@ class PlatformDetection {
 
   static String? get cpuArch => isWindows || isLinux ? cpuArchitecture() : null;
 
-  static String get linuxSessionType => '';
+  static String get linuxSessionType => isLinux ? linuxSessionTypeRaw() : '';
 
   static String get pathSeparator => isWindows ? '\\' : '/';
 
@@ -194,6 +194,8 @@ class PlatformDetection {
 
   static bool get supportsVc1 => _capabilityBool('supportsVc1');
   static bool get supportsMpeg4 => _capabilityBool('supportsMpeg4');
+  static bool get mpeg4AspDropsBFrames =>
+      _capabilityBool('mpeg4AspDropsBFrames');
 
   static int get maxResolutionAvcWidth =>
       _resolutionInt('maxResolutionAvc', 'width');
@@ -424,6 +426,14 @@ class PlatformDetection {
   static bool get useDesktopUi => !_hasMobileFormFactor && !isTV;
   static bool get useMobileUi => _hasMobileFormFactor && !isTV;
 
+  /// The form factor a synced profile or a theme's scope names: `tv`,
+  /// `mobile` or `desktop`.
+  static String get formFactor => isTV
+      ? 'tv'
+      : useMobileUi
+      ? 'mobile'
+      : 'desktop';
+
   /// Offline media is available on phones, tablets, desktops in any layout,
   /// and Android TV. Other TV platforms don't provide the download backend.
   static bool get supportsOfflineDownloads =>
@@ -445,11 +455,14 @@ class PlatformDetection {
   /// user-overridable on desktop through [canOverrideInterfaceLayout], so any
   /// Windows user picking the TV layout would activate this by accident.
   ///
+  /// On Linux the "window" is a Wayland subsurface media_kit_video draws into,
+  /// which X11 has no counterpart for.
+  ///
   /// This only says the platform is capable. Whether the window is actually
   /// used is decided per session - see `HdrOutputController`.
   /// [UserPreferences.videoRenderer] is the off switch. There is deliberately
   /// no compile-time one.
-  static bool get supportsNativeHdrWindow => isWindows;
+  static bool get supportsNativeHdrWindow => isWindows || isLinuxWayland;
 
   /// Apple platforms use the shared AVPlayer-based preview/theme channels
   /// (`moonfin/appletv_preview`, `moonfin/appletv_theme_music`) instead of a

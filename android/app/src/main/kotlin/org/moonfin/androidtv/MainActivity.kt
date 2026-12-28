@@ -11,7 +11,6 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -99,6 +98,13 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
     private var castStatusListener: SessionManagerListener<CastSession>? = null
     // The TV UI has no cast buttons, so a TV never starts the Cast SDK.
     private val castSdkEnabled by lazy { !isTelevision(this) }
+    // Only a definite answer is kept: the TV check can't answer while
+    // system_server is busy (after boot or wake), and caching that as "no"
+    // would leave the remote's OK unmapped until the app restarts.
+    private var remapsRemoteOk: Boolean? = null
+
+    private fun remapsRemoteOk(): Boolean =
+        remapsRemoteOk ?: isTelevisionOrNull(this)?.also { remapsRemoteOk = it } ?: false
     // The Cast SDK reports to Google once it starts, so it waits until it's needed.
     private var castStarted = false
     private val castPrefs by lazy { getSharedPreferences("moonfin_cast", Context.MODE_PRIVATE) }
@@ -315,7 +321,11 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
         discardHeadlessEngine()
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching { window.colorMode = ActivityInfo.COLOR_MODE_HDR }
+            // The theme's defaultFocusHighlightEnabled doesn't reach the
+            // FlutterView on Android 17, so each view loses it on focus.
+            window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, focused ->
+                focused?.defaultFocusHighlightEnabled = false
+            }
         }
         // Android 14 and older keep a fullscreen landscape window clear of the
         // camera cutout, which leaves a black strip beside the video. Android
@@ -329,6 +339,11 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
         deepLinkFrom(intent)?.let { pendingDeepLink = it }
         gameInputManager?.registerInputDeviceListener(gameInputDeviceListener, null)
     }
+
+    // Left on, the engine hands the router the raw moonfin:// URI right after
+    // DeepLinkService opens its route. The manifest switch for this is read
+    // from the launcher alias the app was opened with, so it's set here.
+    override fun shouldHandleDeeplinking() = false
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -394,6 +409,7 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
                 override fun onControllerDiagnosticsButton(payload: Map<String, Any?>) =
                     sendControllerDiagnosticsButton(payload)
             },
+            remapsKeypadEnter = { remapsRemoteOk() },
         )
 
         MethodChannel(
@@ -946,7 +962,9 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
     // EmulatorJS's WebView, which owns key focus but can't reliably read the
     // Gamepad API -- goes through GameInputRouter, captured here at the top
     // of the dispatch chain before any view sees it.
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun dispatchKeyEvent(rawEvent: KeyEvent): Boolean {
+        // Remapped before the game paths too, so the remote's OK is A in games.
+        val event = RemoteOkKeyPolicy.remap(rawEvent, remapsRemoteOk())
         val pad = nativePad
         if (pad != null && pad.active && pad.onKey(event)) return true
         if (gameInputRouter.onKeyEvent(event)) return true

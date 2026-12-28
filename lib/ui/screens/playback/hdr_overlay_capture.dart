@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 
 import '../../../playback/hdr_composition.dart';
 import '../../../playback/hdr_overlay_channel.dart';
+import '../../../preference/preference_constants.dart';
 import '../../../util/platform_detection.dart';
 
 /// Mirrors part of the player chrome into a layered window above the HDR
@@ -198,6 +199,26 @@ class _HdrOverlayCaptureState extends State<HdrOverlayCapture>
   }
 }
 
+/// Where [context]'s box is, in physical pixels relative to the top-level
+/// window's client area. Null before its first layout.
+Rect? _physicalRect(BuildContext context) {
+  final box = context.findRenderObject() as RenderBox?;
+  if (box == null || !box.hasSize) return null;
+  // The size is measured in the tree's own points, so it takes the ratio
+  // that carries whatever scale the tree is under. The origin comes back
+  // from localToGlobal already in the view's points, so it takes the view's
+  // own ratio or the scale lands on it twice.
+  final ratio = MediaQuery.devicePixelRatioOf(context);
+  final origin =
+      box.localToGlobal(Offset.zero) * View.of(context).devicePixelRatio;
+  return Rect.fromLTWH(
+    origin.dx,
+    origin.dy,
+    box.size.width * ratio,
+    box.size.height * ratio,
+  );
+}
+
 /// Reports where the video should be, so the native window can be moved there.
 ///
 /// Takes the place of the `Video` widget while native HDR output is running:
@@ -209,6 +230,8 @@ class HdrVideoGeometry extends StatefulWidget {
     super.key,
     required this.onGeometry,
     required this.onDetached,
+    required this.zoomMode,
+    required this.onZoomMode,
     this.showVideo = true,
     this.followsPosition = false,
   });
@@ -239,6 +262,10 @@ class HdrVideoGeometry extends StatefulWidget {
   /// whoever still owns it.
   final VoidCallback onDetached;
 
+  final ZoomMode zoomMode;
+
+  final void Function(ZoomMode mode) onZoomMode;
+
   @override
   State<HdrVideoGeometry> createState() => _HdrVideoGeometryState();
 }
@@ -259,21 +286,8 @@ class _HdrVideoGeometryState extends State<HdrVideoGeometry> {
       return;
     }
 
-    final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
-    // The size is measured in the tree's own points, so it takes the ratio
-    // that carries whatever scale the tree is under. The origin comes back
-    // from localToGlobal already in the view's points, so it takes the view's
-    // own ratio or the scale lands on it twice.
-    final ratio = MediaQuery.devicePixelRatioOf(context);
-    final origin =
-        box.localToGlobal(Offset.zero) * View.of(context).devicePixelRatio;
-    final rect = Rect.fromLTWH(
-      origin.dx,
-      origin.dy,
-      box.size.width * ratio,
-      box.size.height * ratio,
-    );
+    final rect = _physicalRect(context);
+    if (rect == null) return;
     // Re-report the rect when coming back from hidden, since the claim that
     // shows the window again rides on it.
     if (rect == _last && _lastShown == true) return;
@@ -285,12 +299,16 @@ class _HdrVideoGeometryState extends State<HdrVideoGeometry> {
   @override
   void initState() {
     super.initState();
+    widget.onZoomMode(widget.zoomMode);
     if (widget.followsPosition) _startFollowing();
   }
 
   @override
   void didUpdateWidget(HdrVideoGeometry oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.zoomMode != oldWidget.zoomMode) {
+      widget.onZoomMode(widget.zoomMode);
+    }
     if (widget.followsPosition) _startFollowing();
   }
 
@@ -330,6 +348,63 @@ class _HdrVideoGeometryState extends State<HdrVideoGeometry> {
         return const SizedBox.expand(
           child: CustomPaint(painter: _NonEmptyFramePainter()),
         );
+      },
+    );
+  }
+}
+
+/// Reports where the video is while it plays on the texture, so a switch to
+/// the native output can put the window there before it starts.
+///
+/// Linux only, where the switch waits for the window's first frame only once
+/// the window has a place: an HDR title the server called SDR switches after
+/// it has started on the texture. Elsewhere this is just [child].
+class HdrTextureGeometry extends StatefulWidget {
+  const HdrTextureGeometry({
+    super.key,
+    required this.onGeometry,
+    required this.onDetached,
+    required this.child,
+  });
+
+  /// Called with the video rect, as [HdrVideoGeometry.onGeometry] gives it,
+  /// whenever it changes.
+  final void Function(Rect rect) onGeometry;
+
+  /// Called when this widget goes away.
+  final VoidCallback onDetached;
+
+  final Widget child;
+
+  @override
+  State<HdrTextureGeometry> createState() => _HdrTextureGeometryState();
+}
+
+class _HdrTextureGeometryState extends State<HdrTextureGeometry> {
+  Rect? _last;
+
+  void _report() {
+    final rect = _physicalRect(context);
+    if (rect == null || rect == _last) return;
+    _last = rect;
+    widget.onGeometry(rect);
+  }
+
+  @override
+  void dispose() {
+    if (PlatformDetection.isLinux) widget.onDetached();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!PlatformDetection.isLinux) return widget.child;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _report();
+        });
+        return widget.child;
       },
     );
   }

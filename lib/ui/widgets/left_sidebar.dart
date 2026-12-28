@@ -17,6 +17,7 @@ import '../../data/repositories/user_views_repository.dart';
 import '../../data/services/achievements_service.dart';
 import '../../data/services/library_scope_service.dart';
 import '../../data/services/plugin_sync_service.dart';
+import '../../preference/media_bar_style.dart';
 import '../../preference/preference_constants.dart';
 import '../../preference/seerr_preferences.dart';
 import '../../preference/user_preferences.dart';
@@ -55,6 +56,7 @@ import 'offline_aware_image.dart';
 import 'adaptive/sf_symbol.dart';
 import 'user_avatar_image.dart';
 import 'media_bar.dart';
+import 'mediabar/media_bar_layout.dart';
 import 'nav_styles/mosaic_nav.dart';
 import 'nav_styles/nav_back_guard.dart';
 import 'nav_styles/nav_button_style.dart';
@@ -216,20 +218,6 @@ class _LeftSidebarState extends State<LeftSidebar> with RouteAware {
     });
   }
 
-  ModalRoute<dynamic>? _observedRoute;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final route = ModalRoute.of(context);
-    if (route == null || route == _observedRoute) return;
-    if (_observedRoute != null) {
-      routeLifecycleObserver.unsubscribe(this);
-    }
-    _observedRoute = route;
-    routeLifecycleObserver.subscribe(this, route);
-  }
-
   @override
   void didPopNext() {
     // Our route is current again. An out of order route teardown can leave
@@ -243,10 +231,6 @@ class _LeftSidebarState extends State<LeftSidebar> with RouteAware {
 
   @override
   void dispose() {
-    if (_observedRoute != null) {
-      routeLifecycleObserver.unsubscribe(this);
-      _observedRoute = null;
-    }
     if (identical(
       NavigationLayout.focusNavbarNotifier.value,
       _focusNavbarCallback,
@@ -308,7 +292,7 @@ class _LeftSidebarState extends State<LeftSidebar> with RouteAware {
     if (!mounted) return;
     _updateClock();
     _scheduleLibrariesReload();
-    setState(() {});
+    SettingsPanel.rebuildWhenVisible(context);
   }
 
   void _onUserViewsChanged() {
@@ -375,18 +359,10 @@ class _LeftSidebarState extends State<LeftSidebar> with RouteAware {
             )
           : libs;
 
-      if (mounted && !_librariesEqual(_libraries, filtered)) {
+      if (mounted && !sameLibraries(_libraries, filtered)) {
         setState(() => _libraries = filtered);
       }
     } catch (_) {}
-  }
-
-  bool _librariesEqual(List<AggregatedLibrary> a, List<AggregatedLibrary> b) {
-    if (a.length != b.length) return false;
-    for (int i = 0; i < a.length; i++) {
-      if (a[i].id != b[i].id) return false;
-    }
-    return true;
   }
 
   // Kids Mode sends /live-tv back to home, so the guide button would only be a
@@ -684,8 +660,12 @@ class _LeftSidebarState extends State<LeftSidebar> with RouteAware {
   @override
   Widget build(BuildContext context) {
     final style = _style;
-    if (style == SidebarStyle.classic) return _buildDrawerLayout();
-    return _buildStyledLayout(style);
+    return RouteListener(
+      listener: this,
+      child: style == SidebarStyle.classic
+          ? _buildDrawerLayout()
+          : _buildStyledLayout(style),
+    );
   }
 
   SidebarStyle get _style => _prefs.get(UserPreferences.sidebarStyle);
@@ -1034,14 +1014,11 @@ class _LeftSidebarState extends State<LeftSidebar> with RouteAware {
   }
 
   Widget _buildMosaic(List<NavEntry> entries, AppLocalizations l10n) {
-    final mediaBarMode = UserPreferences.normalizeMediaBarMode(
-      _prefs.effectiveMediaBarMode,
-    );
+    final style = drawnMediaBarStyle(_prefs, effective: true);
     // Only the slideshow publishes a slide, so with the bar off or a banner
     // the one kept from before would be stale.
     final featured =
-        mediaBarMode == UserPreferences.mediaBarModeOff ||
-            mediaBarMode == UserPreferences.mediaBarModeBanner
+        style == MediaBarStyle.off || style == MediaBarStyle.banner
         ? null
         : MediaBar.featuredSlide.value;
     final clockBehavior = _prefs.get(UserPreferences.clockBehavior);
@@ -1321,6 +1298,9 @@ class _LeftSidebarState extends State<LeftSidebar> with RouteAware {
                   child: SizedBox(
                     width: _kExpandedWidthTV,
                     child: Stack(
+                      // The sidebar stays on the left in a right to left
+                      // language, so its backdrop can't follow the text.
+                      alignment: Alignment.topLeft,
                       children: [
                         if (AppColorScheme.isGlass)
                           SizedBox(

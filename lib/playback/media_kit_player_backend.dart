@@ -174,8 +174,9 @@ class _MediaKitDeviceProfileCapabilities {
       maxResolutionAv1Height: _k8kHeight,
       maxResolutionVc1Width: _k8kWidth,
       maxResolutionVc1Height: _k8kHeight,
-      // Force the server to transcode / HDR10-fallback DV P5 on iOS.
-      supportsDvProfile5: !PlatformDetection.isIOS,
+      // Profile 5 has no HDR10 fallback. On Linux the embedded libmpv
+      // renderer skips Dolby Vision reshaping, so ask the server to transcode.
+      supportsDvProfile5: !PlatformDetection.isIOS && !PlatformDetection.isLinux,
       supportsDvProfile7: allowDolbyVisionProfile7DirectPlay,
       supportsDvProfile8: true,
       knownHevcDoviHdr10PlusBug: false,
@@ -766,6 +767,10 @@ class MediaKitPlayerBackend extends PlayerBackend
     this._onNativeHandleReady,
     this._hwDecodingEnabled,
   ) {
+    final controller = _videoController;
+    if (PlatformDetection.isLinux && controller != null) {
+      hdrOutput.window.bindSurface(controller);
+    }
     _liveStartupObserverReady = _installLiveStartupObserver();
     unawaited(_installAudioFormatObserver());
     _secondaryControlsReady = _probeSecondaryControls();
@@ -926,6 +931,8 @@ class MediaKitPlayerBackend extends PlayerBackend
           enableHardwareAcceleration:
               !(PlatformDetection.isIOS &&
                   PlatformDetection.iosMajorVersion >= 26),
+          // Lets the video move onto a Wayland subsurface for native HDR.
+          surfaceOutput: PlatformDetection.supportsNativeHdrWindow,
         ),
       );
     }
@@ -1302,10 +1309,11 @@ class MediaKitPlayerBackend extends PlayerBackend
       // check belonged to a window that is gone, and reading the new one
       // mid-handover would tear it down.
       if (!hdrOutput.isEngaged || hdrOutput.window.handle != handle) return;
-      if (await _tryNativeGetProperty(native, 'current-vo') != 'gpu-next') {
-        // mpv would not build gpu-next on the window before the file opened.
-        // Fall back to engaging now that it has, as before.
-        debugPrint('[HDR] gpu-next refused before open; retrying after load');
+      if (await _tryNativeGetProperty(native, 'current-vo') !=
+          _nativeWindowVo) {
+        // mpv would not build its renderer on the window before the file
+        // opened. Fall back to engaging now that it has, as before.
+        debugPrint('[HDR] renderer refused before open; retrying after load');
         await _queueNativeRelease(_standDownNativeWindow);
       }
     }
@@ -1597,6 +1605,9 @@ class MediaKitPlayerBackend extends PlayerBackend
   /// callers can fall back to the session-level status.
   Future<bool?> isCurrentOutputHdr() async {
     if (!hdrOutput.isEngaged) return null;
+    // media_kit tags the surface for the compositor's preferred description
+    // and says what it settled on; there is no display state to ask for.
+    if (PlatformDetection.isLinux) return _videoController?.surfaceHdr.value;
     final native = _player.platform;
     if (native is! NativePlayer) return null;
     final (displayHdr, outputtingHdr) = await _readHdrOutputState(native);
@@ -1676,6 +1687,9 @@ class MediaKitPlayerBackend extends PlayerBackend
     int handle, {
     bool fileLoaded = true,
   }) async {
+    // Linux keeps the render context: no `vo` swap, so the subtitle track and
+    // the options (a custom mpv.conf included) stay as the texture had them.
+    if (PlatformDetection.isLinux) return hdrOutput.window.attach();
     // Swapping the video output tears down mpv's subtitle renderer and drops
     // the active track, so the selection is carried across by hand on every
     // path - re-selecting in the menu would not bring it back.
@@ -1798,6 +1812,8 @@ class MediaKitPlayerBackend extends PlayerBackend
   /// slowly. A display changed behind the app's back is not covered; that
   /// needs watching, which belongs on the runner's position heartbeat.
   void refreshNativeHdrForDisplayState() {
+    // media_kit follows the compositor's preferred description itself.
+    if (PlatformDetection.isLinux) return;
     if (!hdrOutput.isEngaged && !hdrOutput.status.value.isRevisitable) return;
     _scheduleDisplayRenegotiation(const Duration(milliseconds: 1500));
   }
@@ -1907,6 +1923,13 @@ class MediaKitPlayerBackend extends PlayerBackend
   /// points at a window about to be destroyed. The vo swap also drops mpv's
   /// subtitle renderer, so [sid] carries the active track across.
   Future<void> _restoreTexturePath(NativePlayer native, {String? sid}) async {
+    await _applyWindowZoom(native, ZoomMode.fit);
+    if (PlatformDetection.isLinux) {
+      // The render context and the subtitle renderer stay as they were, and
+      // media_kit puts back the target-* options it set.
+      await hdrOutput.window.detach();
+      return;
+    }
     try {
       await _nativeSetProperty(native, 'wid', '0');
       // Survives the vo swap, so clear it rather than promise passthrough
@@ -1921,6 +1944,28 @@ class MediaKitPlayerBackend extends PlayerBackend
     } catch (_) {
       // Nothing further to try; the diagnostics row reports the failure.
     }
+  }
+
+  Future<void> setNativeWindowZoom(ZoomMode mode) async {
+    final native = _player.platform;
+    if (native is! NativePlayer || !hdrOutput.isEngaged) return;
+    await _applyWindowZoom(native, mode);
+  }
+
+  static Future<void> _applyWindowZoom(
+    NativePlayer native,
+    ZoomMode mode,
+  ) async {
+    await _nativeSetProperty(
+      native,
+      'panscan',
+      mode == ZoomMode.autoCrop ? '1' : '0',
+    );
+    await _nativeSetProperty(
+      native,
+      'keepaspect',
+      mode == ZoomMode.stretch ? 'no' : 'yes',
+    );
   }
 
   /// Everything the native handover overwrites that outlives it: `gpu-api`
@@ -2005,6 +2050,12 @@ class MediaKitPlayerBackend extends PlayerBackend
     );
   }
 
+  /// The renderer mpv runs while the native window has it: gpu-next on the
+  /// Windows swapchain, and on Linux the render API it already ran for the
+  /// texture.
+  static String get _nativeWindowVo =>
+      PlatformDetection.isLinux ? 'libmpv' : 'gpu-next';
+
   /// Re-applies a custom mpv.conf so its values win over the renderer's,
   /// except `target-colorspace-hint=yes` on a display not in HDR mode, where
   /// it would wash the picture out.
@@ -2048,6 +2099,11 @@ class MediaKitPlayerBackend extends PlayerBackend
     if (openPaused) {
       return;
     }
+    // The surface renders instead of the texture, so the texture's first
+    // frame never comes and would read as a decoder failure.
+    if (hdrOutput.isEngaged) {
+      return;
+    }
     if (_prefs.get(UserPreferences.customMpvConfEnabled)) {
       return;
     }
@@ -2057,6 +2113,8 @@ class MediaKitPlayerBackend extends PlayerBackend
       );
       return;
     } on TimeoutException {
+      // Engaged while this was waiting.
+      if (hdrOutput.isEngaged) return;
       var hasVideoTrack = _player.state.tracks.video.isNotEmpty;
       if (!hasVideoTrack) {
         try {
@@ -2274,13 +2332,13 @@ class MediaKitPlayerBackend extends PlayerBackend
   Future<void> _sizeTexture() async {
     final controller = _videoController;
     if (controller == null || _isDisposed) return;
-    final crop = _letterboxCropper.geometry?.rect;
-    (int?, int?) size = (crop?.w, crop?.h);
+    final crop = _letterboxCropper.geometry;
+    (int?, int?) size = (crop?.displayWidth, crop?.rect.h);
     final params = _decodedVideoParams;
     // mpv reports the stored size; a quarter turn shows it the other way up.
     final turned = params?.rotate == 90 || params?.rotate == 270;
-    final width = crop?.w ?? (turned ? params?.dh : params?.dw);
-    final height = crop?.h ?? (turned ? params?.dw : params?.dh);
+    final width = crop?.displayWidth ?? (turned ? params?.dh : params?.dw);
+    final height = crop?.rect.h ?? (turned ? params?.dw : params?.dh);
     final window = PlatformDispatcher.instance.implicitView?.physicalSize;
     if ((PlatformDetection.isWindows || PlatformDetection.isLinux) &&
         width != null &&
@@ -2440,6 +2498,9 @@ class MediaKitPlayerBackend extends PlayerBackend
       // An af line replaces the whole chain, so the night filter has to go
       // back on.
       if (replacedAf) await _applyNightMode();
+      // The surface is tagged for the targets media_kit set, and a target-*
+      // line here would have mpv render for different ones.
+      if (PlatformDetection.isLinux) await hdrOutput.window.retarget();
 
       _appliedCustomMpvConfPath = path;
       _appliedCustomMpvConfMtime = stat.modified;
@@ -3495,18 +3556,26 @@ class MediaKitPlayerBackend extends PlayerBackend
 
   @override
   Future<void> waitForTracksReady() async {
-    _updateStaleState();
-    if (!_isStale && _fileTracksLoaded(_player.state.tracks)) {
-      return;
+    final generation = _playbackGeneration;
+    while (_ownsPlayback(generation)) {
+      _updateStaleState();
+      if (!_isStale && _fileTracksLoaded(_player.state.tracks)) {
+        return;
+      }
+      try {
+        await _player.stream.tracks.first.timeout(const Duration(seconds: 5));
+      } on TimeoutException {
+        // media_kit also empties its list when a video ends, so check with mpv
+        // before waiting on.
+        final platform = _player.platform;
+        final count = platform == null
+            ? null
+            : await _tryNativeGetProperty(platform, 'track-list/count');
+        if ((int.tryParse(count ?? '') ?? 0) > 0) return;
+      } catch (_) {
+        return;
+      }
     }
-    try {
-      await _player.stream.tracks
-          .firstWhere((t) {
-            _updateStaleState();
-            return !_isStale && _fileTracksLoaded(t);
-          })
-          .timeout(const Duration(seconds: 5));
-    } catch (_) {}
   }
 
   /// Whether an mpv track id (a sid rendered as a string) is the CC track
@@ -3524,6 +3593,7 @@ class MediaKitPlayerBackend extends PlayerBackend
   @override
   Future<void> waitForEmbeddedSubtitleCount(int count) async {
     if (count <= 0) return;
+    await waitForTracksReady();
     _updateStaleState();
     if (!_isStale &&
         _realSubtitleTrackCount(_player.state.tracks.subtitle) >= count) {

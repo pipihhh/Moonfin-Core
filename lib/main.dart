@@ -7,7 +7,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get_it/get_it.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:moonfin_design/moonfin_design.dart' show LiquidGlassWidgets;
+import 'package:moonfin_design/moonfin_design.dart' show LiquidGlassWidgets, ThemeRegistry;
 import 'package:path_provider/path_provider.dart';
 import 'package:playback_core/playback_core.dart';
 import 'package:screen_retriever/screen_retriever.dart';
@@ -31,7 +31,10 @@ import 'data/services/seerr_notification_service.dart';
 import 'data/services/media_server_client_factory.dart';
 import 'data/services/crash_report_service.dart';
 import 'data/services/log_service.dart';
+import 'auth/store/authentication_preferences.dart';
+import 'data/services/plugin_sync_service.dart';
 import 'data/services/storage_path_service.dart';
+import 'util/focus/input_mode_tracker.dart';
 import 'util/macos_touch_input.dart';
 import 'util/scroll_sensitivity_binding.dart';
 import 'util/silo_image_hooks.dart';
@@ -48,6 +51,7 @@ import 'playback/display_hdr_probe.dart';
 import 'playback/media_browse_service.dart';
 import 'playback/mpris_service.dart';
 import 'playback/playback_lifecycle_handler.dart';
+import 'playback/smtc_service.dart';
 import 'playback/subtitle_fonts.dart';
 import 'platform/background_refresh.dart';
 import 'platform/flatpak_portals.dart';
@@ -192,7 +196,12 @@ void _captureCrash(Object error, StackTrace? stack) {
       'Uncaught: $errorLine',
       stack == null ? error : '$error\n$stack',
     );
-    unawaited(crashes.record(signature, logs.exportText(maxEntries: 300)));
+    unawaited(
+      crashes.record(
+        logs.redact(signature),
+        logs.exportText(maxEntries: 300),
+      ),
+    );
 
     // Debounced so a burst of errors settles before the upload, and so a
     // crash during startup waits for the session rather than racing it.
@@ -557,8 +566,8 @@ Future<void> _detectAndSetCodecCapabilities() async {
       build: build,
     );
     // A result saved before a key was added would hide that capability
-    // until the next firmware update.
-    if (cached != null && cached.containsKey('supportsAv1Hardware')) {
+    // until the next firmware update, so this looks for the newest key.
+    if (cached != null && cached.containsKey('mpeg4AspDropsBFrames')) {
       PlatformDetection.setMediaCodecCapabilities(cached);
       return;
     }
@@ -874,6 +883,7 @@ void main() async {
   if (PlatformDetection.isSnap) installSnapPortals();
   configureHttpOverrides();
   ScrollSensitivityBinding.ensureInitialized();
+  InputModeTracker.watchMice();
   MacosTouchInput.install();
 
   // Pre-warms the liquid_glass_widgets shader programs so the first glass
@@ -1027,6 +1037,43 @@ void main() async {
   await themeStore.loadAndRegister();
   unawaited(themeStore.refreshSavedThemesOnce());
 
+  // Register the cached custom themes of the server restoreSession brings
+  // back, so a server custom theme draws from the first frame instead of
+  // after sign-in. Same server and user choice as restoreSession.
+  final authPrefs = GetIt.instance<AuthenticationPreferences>();
+  final (startupServerId, startupUserId) = switch (authPrefs.loginBehavior) {
+    UserSelectBehavior.lastUser => (
+      authPrefs.savedLastServerId,
+      authPrefs.savedLastUserId,
+    ),
+    UserSelectBehavior.currentUser => (
+      authPrefs.savedAutoLoginServerId,
+      authPrefs.savedAutoLoginUserId,
+    ),
+    UserSelectBehavior.disabled => ('', ''),
+  };
+  // Read for the account that signs in, which with auto-login can be
+  // another one than the last-used account. The first frames still draw with
+  // the last-used account's theme, so a custom one of its own on the same
+  // server counts too.
+  bool isServerTheme(String id) =>
+      id.isNotEmpty && !ThemeRegistry.builtInIds.contains(id);
+  final startupThemeId = prefs.getForAccount(
+    UserPreferences.customThemeId,
+    startupServerId,
+    startupUserId,
+  );
+  final lastUsedThemeOnServer =
+      startupServerId == authPrefs.savedLastServerId
+      ? prefs.get(UserPreferences.customThemeId)
+      : '';
+  if (startupServerId.isNotEmpty &&
+      startupUserId.isNotEmpty &&
+      (isServerTheme(startupThemeId) ||
+          isServerTheme(lastUsedThemeOnServer))) {
+    await PluginSyncService.hydrateCachedThemesForStartup(startupServerId);
+  }
+
   if (PlatformDetection.isDesktop) {
     await _restoreWindowGeometry();
   }
@@ -1063,7 +1110,19 @@ void main() async {
 
   DeviceHinge.init();
 
-  runApp(const MoonfinApp());
+  // The editor iframe can receive browser focus before its first layout.
+  // Reading-order traversal needs bounds that don't exist yet.
+  runApp(
+    PreviewMode.active
+        ? FutureBuilder<void>(
+            future: WidgetsBinding.instance.endOfFrame,
+            builder: (context, frame) => ExcludeFocusTraversal(
+              excluding: frame.connectionState != ConnectionState.done,
+              child: const MoonfinApp(),
+            ),
+          )
+        : const MoonfinApp(),
+  );
 }
 
 /// Startup work that runs after the first frame. The internal order matters:
@@ -1091,6 +1150,13 @@ Future<void> _initDeferredStartupServices(UserPreferences prefs) async {
     } catch (e, st) {
       debugPrint('initMprisService failed (MPRIS controls disabled): $e\n$st');
     }
+  }
+
+  if (PlatformDetection.isWindows) {
+    SmtcService(
+      GetIt.instance<PlaybackManager>(),
+      GetIt.instance<MediaServerClientFactory>(),
+    ).start();
   }
 
   await _detectAndApplyAudioCapabilities(prefs);

@@ -22,6 +22,7 @@ import '../../../../preference/seerr_preferences.dart';
 import '../../../../preference/user_preferences.dart';
 import '../collection_sort_dialog.dart';
 import '../../../../util/item_watch_state.dart';
+import '../../../../util/overview_text.dart';
 import '../../../navigation/destinations.dart';
 import '../../../navigation/playback_launcher.dart';
 import '../../../navigation/route_lifecycle_observer.dart';
@@ -33,14 +34,15 @@ import '../../../widgets/settings/settings_panel.dart';
 import '../../../widgets/skeleton/skeleton_shimmer.dart';
 import '../../../widgets/focus/can_claim_initial_focus.dart';
 import '../../../widgets/focus/hub_focus_memory.dart';
-import '../../../widgets/fullscreen_backdrop_switcher.dart';
-import '../../../widgets/media_card.dart';
 import '../../../widgets/navigation_layout.dart';
+import '../../../widgets/quick_return_wrapper.dart';
 import '../../../widgets/seerr/seerr_item_status.dart';
+import '../../../widgets/seerr/seerr_request_dialog.dart';
 import '../../../../util/seerr_credits.dart';
 import '../../../widgets/add_to_playlist_dialog.dart';
 import '../../../widgets/track_action_dialog.dart';
 import '../detail_episode_images.dart';
+import '../detail_backdrop.dart';
 import '../detail_layout_metrics.dart';
 import '../detail_page.dart';
 import '../item_detail_screen.dart';
@@ -82,6 +84,7 @@ class MarqueeDetailContent extends StatefulWidget {
   final bool autoPlay;
   final bool actionsExpanded;
   final ValueChanged<bool> onActionsExpandedChanged;
+  final ValueChanged<bool>? onToggleNavbar;
 
   /// Plays the item from a chapter's start.
   final ValueChanged<Duration>? onPlayFromChapter;
@@ -97,6 +100,7 @@ class MarqueeDetailContent extends StatefulWidget {
     this.autoPlay = false,
     required this.actionsExpanded,
     required this.onActionsExpandedChanged,
+    this.onToggleNavbar,
     this.onPlayFromChapter,
   });
 
@@ -142,7 +146,9 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
   Timer? _pickTimer;
   MarqueeItemModels? _models;
   final _rowKeys = <String, GlobalKey<DetailActionButtonsState>>{};
-  final _sourceIds = <String, String?>{};
+
+  /// The version picked for [id], or the one its Resume belongs to.
+  String? _sourceOf(String id) => _models?.peek(id)?.pickedMediaSourceId;
 
   /// The strip's item last frame, to put focus back on Play when the strip
   /// changes under it.
@@ -174,29 +180,16 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
 
   @override
   void dispose() {
-    routeLifecycleObserver.unsubscribe(this);
     _pickTimer?.cancel();
     _models?.dispose();
     super.dispose();
   }
-
-  ModalRoute<dynamic>? _route;
 
   /// The stop that had focus when the player, or another page, went on top.
   /// Back here focus goes back to it, so an episode played from its row has
   /// focus again. Left to TV's route observer, a page that lost track of its
   /// focus meanwhile hands it to the first tab.
   FocusNode? _coveredFrom;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final route = ModalRoute.of(context);
-    if (route == null || route == _route) return;
-    if (_route != null) routeLifecycleObserver.unsubscribe(this);
-    _route = route;
-    routeLifecycleObserver.subscribe(this, route);
-  }
 
   @override
   void didPushNext() {
@@ -219,9 +212,9 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
   /// A picked card's or season's model changed. Only one on screen counts
   /// (the pick, or the last one held while it loads), and only when what the
   /// page draws of it changed: its state, item and ratings. The strip, media
-  /// line and Episode details follow their model on their own, so the rest
-  /// of the model's loading (its cast, similar titles, extras) rebuilds
-  /// nothing.
+  /// line and Episode details follow their model on their own. Of the rest
+  /// of its loading only the cast and extras a picked episode shows rebuild
+  /// the page.
   void _onModelChanged(ItemDetailViewModel vm) {
     if (!mounted) return;
     final id = vm.itemId;
@@ -238,6 +231,10 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
       vm.isCardCopy,
       vm.ratings,
       vm.actionsSettled,
+      // The actors getter builds a new list on each call, so this compares
+      // the stored list it merges in.
+      vm.parentActors,
+      vm.features,
     );
     // Another tab shows the picked book's similar titles and details, which
     // come after its item.
@@ -603,7 +600,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
           m,
           vm: vm,
           key: key,
-          sourceId: _sourceIds[id],
+          sourceId: _sourceOf(id),
           detached: true,
         ),
       ),
@@ -685,30 +682,41 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
             m,
             vm: vm,
             key: key,
-            sourceId: _sourceIds[item.id],
-            onSource: (source) {
-              setState(() => _sourceIds[item.id] = source);
-              unawaited(vm.load(mediaSourceId: source));
-            },
+            sourceId: _sourceOf(item.id),
+            onSource: (source) => unawaited(vm.load(mediaSourceId: source)),
             detached: true,
           ),
           mediaLine: (item) => MarqueeMediaLine(
             item: item,
             vm: vm,
-            selectedMediaSourceId: _sourceIds[item.id],
+            selectedMediaSourceId: _sourceOf(item.id),
             metrics: m,
             showResolution: sections.shows(DetailSection.versionBadge),
           ),
-          details: (item) => _details(
-            item,
-            vm,
-            sections,
-            SeerrDetailPieces.none,
-            m,
-            title: l10n.marqueeEpisodeDetails,
-            fileOnly: true,
-            sourceId: _sourceIds[item.id],
-          )?.child,
+          details: (item) {
+            final rows = [
+              for (final row in _episodeRows(item, vm, sections, l10n, m))
+                row.child,
+              ?_details(
+                item,
+                vm,
+                sections,
+                SeerrDetailPieces.none,
+                m,
+                title: l10n.marqueeEpisodeDetails,
+                fileOnly: true,
+                sourceId: _sourceOf(item.id),
+              )?.child,
+            ];
+            return rows.isEmpty
+                ? null
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: m.gap * 2,
+                    children: rows,
+                  );
+          },
         ),
       ),
     );
@@ -735,7 +743,9 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
   /// (a Continue Watching card does), so the full item isn't waited for.
   bool _redirect(AggregatedItem item) {
     if (_redirecting) return true;
-    final seriesId = item.seriesId;
+    // A season's parent is its show, for a server that leaves out SeriesId.
+    final seriesId =
+        item.seriesId ?? (item.type == 'Season' ? item.parentId : null);
     final seasonId = item.type == 'Season' ? item.id : item.seasonId;
     if ((item.type != 'Season' && item.type != 'Episode') ||
         widget.autoPlay ||
@@ -768,13 +778,15 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
   // ---- Build ---------------------------------------------------------------
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      RouteListener(listener: this, child: _buildPage(context));
+
+  Widget _buildPage(BuildContext context) {
     final item = _vm.item;
     if (item == null) return const SizedBox.shrink();
     if (_redirect(item)) return ColoredBox(color: MarqueeTheme.background);
     if (item.type == 'Book' || item.type == 'AudioBook') _loadOwn(item);
     if (item.type == 'MusicAlbum') _loadArtist(item);
-    if (item.type == 'Person') _loadCredits(item);
     final l10n = AppLocalizations.of(context);
     final m = MarqueeMetrics.of(context, prefs: widget.prefs);
     final sections = DetailSectionVisibility.of(widget.prefs);
@@ -800,6 +812,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
         ? marqueeSeasonTabs(_vm.seasons)
         : const <AggregatedItem>[];
     final season = seasons.where((s) => s.id == _seasonId).firstOrNull;
+    if (isSeries) _vm.pickSeason(season?.indexNumber);
     // Opened for a season (an episode from Continue Watching): the skeleton
     // stays until the seasons are in, rather than the Series tab showing
     // first. A season that isn't among them falls back to the Series tab.
@@ -994,11 +1007,9 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
             m,
             vm: shownVm,
             key: _rowKeys.putIfAbsent(id, GlobalKey.new),
-            sourceId: _sourceIds[id],
-            onSource: (source) {
-              setState(() => _sourceIds[id] = source);
-              unawaited(shownVm.load(mediaSourceId: source));
-            },
+            sourceId: _sourceOf(id),
+            onSource: (source) =>
+                unawaited(shownVm.load(mediaSourceId: source)),
           ),
         ),
       );
@@ -1051,7 +1062,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
       item: heroItem,
       vm: heroVm,
       selectedMediaSourceId: shown != null
-          ? _sourceIds[shown.id]
+          ? _sourceOf(shown.id)
           : widget.selectedMediaSourceId,
       prefs: widget.prefs,
       metrics: m,
@@ -1088,7 +1099,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
                   item: waiting ? shown : heroItem,
                   vm: waiting ? shownVm! : heroVm,
                   selectedMediaSourceId: shown != null
-                      ? _sourceIds[shown.id]
+                      ? _sourceOf(shown.id)
                       : widget.selectedMediaSourceId,
                   metrics: m,
                   showResolution: sections.shows(DetailSection.versionBadge),
@@ -1097,8 +1108,9 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
             ),
       kickerNote: switch (item.type) {
         'BoxSet' when films.isNotEmpty => l10n.marqueeFilmCount(films.length),
-        'MusicArtist' when _vm.albums.isNotEmpty => l10n.spotlightAlbumsCount(
-          _vm.albums.length,
+        'MusicArtist' when _vm.albums.isNotEmpty => artistAlbumsCount(
+          l10n,
+          _vm.albums,
         ),
         'Playlist' when _vm.tracks.isNotEmpty => l10n.marqueeItemCount(
           _vm.tracks.length,
@@ -1145,7 +1157,10 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
     if (season == null && inMore) _currentTabNode = pageNode('tab-picker');
     final tabBar = MarqueeTabs(
       labels: [
-        for (final t in onBar) marqueeTabLabel(t, item.type, l10n),
+        for (final t in onBar)
+          t == MarqueeTab.main && areAudiobooks(_vm.albums)
+              ? l10n.author
+              : marqueeTabLabel(t, item.type, l10n),
         for (final s in pinned) s.name,
         if (picker) inPicker ? season.name : l10n.seasons,
         if (more.isNotEmpty)
@@ -1210,8 +1225,12 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
             child: const MarqueeBulbRule(),
           ),
         ],
-        for (final s in content) ...[
-          SizedBox(height: m.gap * 2),
+        for (final (i, s) in content.indexed) ...[
+          SizedBox(
+            height: i == 0
+                ? m.gap * 2
+                : detailRowGap(landscape: !m.isPhone) * m.scale,
+          ),
           ExcludeFocus(
             excluding: sectionsHeld,
             child: AnimatedOpacity(
@@ -1260,7 +1279,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
       );
     }
 
-    return Stack(
+    final body = Stack(
       fit: StackFit.expand,
       children: [
         if (phone)
@@ -1270,6 +1289,14 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
         page,
         if (phone) ?_offstageStrip(m),
       ],
+    );
+
+    return QuickReturnWrapper(
+      scrollController: pageScroll,
+      topFocusNode: widget.initialFocusNode,
+      hideNavbar: true,
+      onToggleNavbar: widget.onToggleNavbar,
+      child: body,
     );
   }
 
@@ -1460,10 +1487,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
   /// whole page on TV and desktop, at the top of the page on the phone.
   Widget _art(AggregatedItem item, MarqueeMetrics m) {
     final own = ownBackdropUrl(item);
-    final amount = widget.prefs
-        .get(UserPreferences.detailsBackgroundBlurAmount)
-        .toDouble()
-        .clamp(0.0, 25.0);
+    final amount = detailBackdropAmount(widget.prefs);
     final showImage = widget.prefs.get(UserPreferences.detailsBackdropEnabled);
     final base = MarqueeTheme.background;
     // The phone's art is the top of the page and stays bright, except
@@ -1485,23 +1509,17 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
             children: [
               ColoredBox(color: base),
               if (showImage && url != null && url.isNotEmpty) ...[
-                // ponytail: the phone's art has its own box at the top of the
-                // page, so the fit-to-width backdrop setting doesn't apply.
-                if (m.isPhone)
-                  FullscreenBackdropSwitcher(
-                    imageUrl: url,
-                    duration: const Duration(milliseconds: 350),
-                  )
-                else
-                  DetailBackdropFit(
-                    prefs: widget.prefs,
-                    child: FullscreenBackdropSwitcher(
-                      imageUrl: url,
-                      duration: const Duration(milliseconds: 350),
-                      alignment: Alignment.topRight,
-                    ),
-                  ),
-                ColoredBox(color: AppColors.black.withValues(alpha: dim)),
+                // The phone's art has its own box at the top of the page, so
+                // the fit-to-width backdrop setting doesn't apply.
+                DetailBackdropImage(
+                  url: url,
+                  prefs: widget.prefs,
+                  alignment: m.isPhone
+                      ? Alignment.topCenter
+                      : Alignment.topRight,
+                  fit: !m.isPhone,
+                ),
+                ColoredBox(color: AppColorScheme.scrim.withValues(alpha: dim)),
                 DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: m.isPhone
@@ -1629,7 +1647,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
         if (item.type == 'Person')
           (
             on: on(DetailSection.biography),
-            has: (item.overview?.trim() ?? '').isNotEmpty,
+            has: detailBiography(item, sections) != null,
           ),
       ],
     };
@@ -1659,7 +1677,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
         if (books == null) return const [];
         final book = _vm.seriesFeaturedBook ?? item;
         final series = _seriesBooksRow(book, books, m);
-        final chapters = _heroChapters(l10n, m);
+        final chapters = _heroChapters(sections, l10n, m);
         if (series == null && chapters == null) {
           return [?_mainFallback(item, sections, l10n, m)];
         }
@@ -1694,6 +1712,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
               l10n.guestAppearances,
               marqueeGuestEpisodes(_vm.filmography),
               m,
+              overview: true,
             ),
           if (sections.shows(DetailSection.seerrPersonAppearances))
             ?_creditsRow(
@@ -1728,13 +1747,14 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
       case MarqueeTab.people:
         return _people(item, sections, l10n, m);
       case MarqueeTab.main:
+        final seasons = _seerrSeasons(item, l10n, m);
         final chapters = _chapters(item, sections, l10n, m);
         // The people live on the first tab, under the chapters.
         final people = _people(item, sections, l10n, m);
-        if (chapters == null && people.isEmpty) {
+        if (seasons == null && chapters == null && people.isEmpty) {
           return [?_mainFallback(item, sections, l10n, m)];
         }
-        return [?chapters, ...people];
+        return [?seasons, ?chapters, ...people];
       case MarqueeTab.extras:
         return [
           if (sections.shows(DetailSection.extras))
@@ -1810,12 +1830,48 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
       ..._people(item, sections, l10n, m),
       if (sections.shows(DetailSection.extras))
         ?_row('extras', l10n.extras, [
-          for (final e in _vm.extras)
+          for (final e in _vm.features)
             MarqueeCard.item(context, e, _vm.imageApi),
         ], m),
       ..._similar(item, sections, pieces, seerrState, l10n, m),
       ?_details(item, _vm, sections, pieces, m, title: l10n.details),
     ];
+  }
+
+  /// A show only in Seerr: its seasons, each card asking Seerr for its own.
+  _Section? _seerrSeasons(
+    AggregatedItem item,
+    AppLocalizations l10n,
+    MarqueeMetrics m,
+  ) {
+    final seerr = _vm.seerr;
+    if (!_vm.isSeerrOnly || item.type != 'Series' || seerr == null) {
+      return null;
+    }
+    final status = seerrItemSeasonStatus(_vm);
+    return _row(
+      'seerr-seasons',
+      l10n.seasons,
+      [
+        for (final season in _vm.seasons)
+          MarqueeCard.item(
+            context,
+            season,
+            _vm.imageApi,
+            subtitle: season.childCount == null
+                ? null
+                : l10n.episodeCount(season.childCount!),
+            seerrStatus: status[season.indexNumber],
+            onTap: () => showSeerrSeasonRequestDialog(
+              context,
+              seerr,
+              season.indexNumber ?? 0,
+            ),
+          ),
+      ],
+      m,
+      cardWidth: m.isTv ? 90 : null,
+    );
   }
 
   String _episodesHub(String seasonId) => 'marquee-episodes-$seasonId';
@@ -1940,6 +1996,13 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
     // The show's next episode pill, after the last season's title. The
     // phone's hero already shows it.
     final next = last && !m.isPhone ? _nextPill(m) : null;
+    // The season folder's own extras. The show's sit on the Series tab.
+    final extras = sections.shows(DetailSection.extras)
+        ? _row('extras-${season.id}', l10n.extras, [
+            for (final e in _vm.pickedSeasonExtras)
+              MarqueeCard.item(context, e, _vm.imageApi),
+          ], m)
+        : null;
     if (m.isPhone) {
       // The phone lists them: the still plays, the row opens the sheet. The
       // list is a stop for a keyboard too, handing focus to its first row.
@@ -1974,6 +2037,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
             ),
           ),
         ),
+        ?extras,
       ];
     }
     final node = pageNode('episodes');
@@ -2007,7 +2071,15 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
               : (i) => _pick(episodes[i]),
         ),
       ),
-      if (!m.isPhone && shownVm != null && shown != null)
+      if (!m.isPhone && shownVm != null && shown != null) ...[
+        for (final row in _episodeRows(
+          shownVm.item ?? shown,
+          shownVm,
+          sections,
+          l10n,
+          m,
+        ))
+          (node: row.node, child: _waitingFor(waiting, row.child)),
         (
           node: null,
           // Follows its model on its own, like the strip.
@@ -2024,14 +2096,47 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
                     m,
                     title: l10n.marqueeEpisodeDetails,
                     fileOnly: true,
-                    sourceId: _sourceIds[shown.id],
+                    sourceId: _sourceOf(shown.id),
                   )?.child ??
                   const SizedBox.shrink(),
             ),
           ),
         ),
+      ],
+      ?extras,
     ];
   }
+
+  /// The picked episode's own chapters, cast and extras.
+  List<_Section> _episodeRows(
+    AggregatedItem episode,
+    ItemDetailViewModel vm,
+    DetailSectionVisibility sections,
+    AppLocalizations l10n,
+    MarqueeMetrics m,
+  ) => [
+    ?_chapters(
+      episode,
+      sections,
+      l10n,
+      m,
+      id: 'chapters-${episode.id}',
+      onPlay: (start) => unawaited(
+        playDetailFromChapter(
+          context,
+          vm,
+          episode,
+          start,
+          _sourceOf(episode.id),
+        ),
+      ),
+    ),
+    ..._people(episode, sections, l10n, m, vm: vm),
+    if (sections.shows(DetailSection.extras))
+      ?_row('extras-${episode.id}', l10n.extras, [
+        for (final e in vm.features) MarqueeCard.item(context, e, vm.imageApi),
+      ], m),
+  ];
 
   String? _episodeImage(AggregatedItem episode, MarqueeMetrics m) =>
       minimalistEpisodeImageUrl(
@@ -2204,7 +2309,12 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
 
   /// The hero's chapters. While a picked audiobook's load, the last ones
   /// shown stay, dimmed, so the page keeps its height.
-  _Section? _heroChapters(AppLocalizations l10n, MarqueeMetrics m) {
+  _Section? _heroChapters(
+    DetailSectionVisibility sections,
+    AppLocalizations l10n,
+    MarqueeMetrics m,
+  ) {
+    if (!sections.shows(DetailSection.chapters)) return null;
     final hero = _tabItem;
     if (hero.type == 'AudioBook' && _chapterLists[hero.id] != null) {
       _chaptersBook = hero;
@@ -2399,8 +2509,11 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
     AggregatedItem item,
     DetailSectionVisibility sections,
     AppLocalizations l10n,
-    MarqueeMetrics m,
-  ) {
+    MarqueeMetrics m, {
+    String id = 'chapters',
+    ValueChanged<Duration>? onPlay,
+  }) {
+    final play = onPlay ?? widget.onPlayFromChapter;
     final chapters = item.chapters;
     if (!sections.shows(DetailSection.chapters) || chapters.isEmpty) {
       return null;
@@ -2415,7 +2528,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
             maxWidth: maxWidth,
           )
         : null;
-    return _row('chapters', l10n.chapters, [
+    return _row(id, l10n.chapters, [
       for (final (i, chapter) in chapters.indexed)
         () {
           final ticks = chapter['StartPositionTicks'];
@@ -2438,7 +2551,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
                         maxWidth: maxWidth,
                         tag: tag,
                       )),
-            onTap: () => widget.onPlayFromChapter?.call(start),
+            onTap: () => play?.call(start),
           );
         }(),
     ], m);
@@ -2563,29 +2676,10 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
         columns: columns,
         thumbnails: thumbnails,
         current: current,
-        onPlay: (i) => unawaited(_playFrom(items, i)),
+        onPlay: (i) => unawaited(playDetailTracks(context, items, i)),
         onMenu: (i) => _entryMenu(items, i),
         onLeave: (isUp) => isUp ? moveUp(node) : moveDown(node),
       ),
-    );
-  }
-
-  /// Plays [items] from [index] on: the audio player for music, the video
-  /// player for anything with a picture.
-  Future<void> _playFrom(List<AggregatedItem> items, int index) async {
-    final manager = GetIt.instance<PlaybackManager>();
-    final audio = items.every((i) => i.type == 'Audio');
-    await launchPlayerWhilePreparing(
-      context,
-      manager: manager,
-      destination: audio ? Destinations.audioPlayer : Destinations.videoPlayer,
-      startPlayback: (session) async {
-        await runPlaybackStart(
-          session,
-          () => manager.playItems(items, startIndex: index),
-        );
-        return true;
-      },
     );
   }
 
@@ -2598,7 +2692,9 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
       TrackActionDialog.show(
         context,
         track: item,
-        onPlay: () => unawaited(_playFrom(items, index)),
+        onPlay: () => unawaited(playDetailTracks(context, items, index)),
+        onPlayFromStart: () =>
+            unawaited(playDetailTracks(context, items, index, fromStart: true)),
         onPlayNext: () => manager.queueService.insertNext(item),
         onAddToQueue: () => manager.queueService.addToQueue(item),
         onAddToPlaylist: () => AddToPlaylistDialog.show(
@@ -2619,7 +2715,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
   _Section? _artistAlbumsRow(AppLocalizations l10n, MarqueeMetrics m) {
     final albums = [..._vm.albums]
       ..sort((a, b) => (a.productionYear ?? 0).compareTo(b.productionYear ?? 0));
-    return _row('albums', l10n.albums, [
+    return _row('albums', artistAlbumsTitle(l10n, _vm.albums), [
       for (final a in albums)
         MarqueeCard.item(
           context,
@@ -2659,11 +2755,12 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
 
   // ---- People ---------------------------------------------------------------
 
-  /// A person's Seerr credits, loaded by Marquee: the titles the library may
-  /// lack. Empty until in, and when Seerr isn't set up.
-  String? _creditsFor;
-  List<SeerrDiscoverItem> _seerrCast = const [];
-  List<SeerrDiscoverItem> _seerrCrewRaw = const [];
+  /// A person's Seerr credits: the titles the library may lack. Empty until
+  /// they load, and when Seerr isn't set up.
+  List<SeerrDiscoverItem> get _seerrCast =>
+      _vm.seerrCredits?.cast ?? const [];
+  List<SeerrDiscoverItem> get _seerrCrewRaw =>
+      _vm.seerrCredits?.crew ?? const [];
 
   /// Sorted as read, so a change of the sort setting reaches it as it does
   /// the cast.
@@ -2675,37 +2772,10 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
   List<SeerrDiscoverItem> get _seerrShows =>
       _sortedCredits(marqueeSeerrCredits(_seerrCast, mediaType: 'tv'));
 
-  void _loadCredits(AggregatedItem person) {
-    if (_creditsFor == person.id) return;
-    _creditsFor = person.id;
-    // Never the last person's credits while this one's load, or with none.
-    _seerrCast = const [];
-    _seerrCrewRaw = const [];
-    unawaited(
-      loadMarqueePersonCredits(person).then((credits) {
-        if (credits == null || !mounted || _creditsFor != person.id) return;
-        setState(() {
-          _seerrCast = credits.cast;
-          _seerrCrewRaw = credits.crew;
-        });
-      }),
-    );
-  }
-
-  /// The viewer's person page order, and repeats of a title folded into one
-  /// when they asked for it.
   List<SeerrDiscoverItem> _sortedCredits(
     List<SeerrDiscoverItem> credits, {
     bool crew = false,
-  }) {
-    final grouped = widget.prefs.get(UserPreferences.personPageGroupItems)
-        ? groupSeerrCredits(credits, isCrew: crew)
-        : credits;
-    return sortSeerrCredits(
-      grouped,
-      widget.prefs.get(UserPreferences.personPageSortOption),
-    );
-  }
+  }) => arrangeSeerrCredits(credits, widget.prefs, isCrew: crew);
 
   List<AggregatedItem> _sortedTitles(List<AggregatedItem> items) =>
       sortJellyfinFilmography(
@@ -2719,14 +2789,16 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
     String id,
     String title,
     List<AggregatedItem> items,
-    MarqueeMetrics m,
-  ) => _row(id, title, [
+    MarqueeMetrics m, {
+    bool overview = false,
+  }) => _row(id, title, [
     for (final i in _sortedTitles(items))
       MarqueeCard.item(
         context,
         i,
         _vm.imageApi,
         subtitle: marqueeRoleLine(i),
+        overview: overview ? overviewText(i) : null,
       ),
   ], m);
 
@@ -2778,10 +2850,8 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
     AppLocalizations l10n,
     MarqueeMetrics m,
   ) {
-    final biography = sections.shows(DetailSection.biography)
-        ? person.overview?.trim()
-        : null;
-    if (biography == null || biography.isEmpty) return null;
+    final biography = detailBiography(person, sections);
+    if (biography == null) return null;
     return (
       node: null,
       child: Padding(
@@ -2821,17 +2891,33 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
     return current == null ? null : '${current + 1} / ${chapters.length}';
   }
 
+  /// The titles the Films row last drew, in order.
+  List<AggregatedItem> _shownFilms = const [];
+
   /// A collection's titles in Play's order, with the ones the library lacks
-  /// when Seerr may show them (never in Kids Mode, whose rating check they
-  /// haven't had).
+  /// when Seerr may show them. A first load waits for what the order needs,
+  /// but a row already on screen keeps its titles, since taking it away drops
+  /// the focus on it.
   List<AggregatedItem> _collectionFilms(DetailSectionVisibility sections) {
-    final showMissing =
-        widget.prefs.get(UserPreferences.seerrShowMissingCollectionItems) &&
-        !widget.prefs.get(UserPreferences.kidsModeEnabled);
-    return marqueeCollectionFilms(
+    final awaitsPages = marqueeFilmsAwaitPages(_vm, widget.prefs);
+    if (awaitsPages) {
+      final vm = _vm;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && vm == _vm) unawaited(vm.loadAllCollectionItems());
+      });
+    }
+    final followPlayOrder = sections.shows(DetailSection.playlistOrder);
+    if (awaitsPages || (followPlayOrder && _vm.playlistIndexBuilding)) {
+      final owned = {for (final f in _vm.collectionItems) f.id: f};
+      return [
+        for (final f in _shownFilms)
+          if (f.serverId == 'seerr') f else ?owned[f.id],
+      ];
+    }
+    return _shownFilms = marqueeCollectionFilms(
       owned: _vm.collectionItems,
-      missing: showMissing ? _vm.missingCollectionItems : const [],
-      followPlayOrder: sections.shows(DetailSection.playlistOrder),
+      missing: marqueeMissingFilms(_vm, widget.prefs),
+      followPlayOrder: followPlayOrder,
       sort: _vm.collectionSort,
       playOrder: _vm.flattenedIds,
       playItems: _vm.collectionPlaylistItems,
@@ -2853,7 +2939,9 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
   ) {
     if (films.isEmpty) return null;
     final node = pageNode('row-films');
-    final sortable = sections.shows(DetailSection.playlistOrder);
+    // A Seerr-only collection has no library titles for the sort to order.
+    final sortable =
+        sections.shows(DetailSection.playlistOrder) && !_vm.isSeerrOnly;
     final vertical = _vertical(node);
     String subtitle(AggregatedItem f) {
       final runtime = f.runtime;
@@ -2867,7 +2955,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
     return (
       node: node,
       child: MarqueeCardRow(
-        title: l10n.movies,
+        title: collectionLabel(collectionGroups(_vm, widget.prefs, l10n), l10n),
         count: films.length,
         cards: [
           for (final f in films)
@@ -2877,6 +2965,13 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
         node: node,
         hubKey: 'marquee-films-${item.id}-${_vm.collectionSort.name}',
         startIndex: next == null ? null : films.indexOf(next),
+        // shortcut: only focus loads the next page, so touch scrolling stops
+        // at the first 50 titles. Add a scroll listener if that matters.
+        onFocusIndex: (index) {
+          if (index >= films.length - 8) {
+            unawaited(_vm.loadMoreCollectionItems());
+          }
+        },
         onVertical: (isUp) {
           if (isUp && sortable && _sortNode.context?.mounted == true) {
             _sortNode.requestFocus();
@@ -2903,8 +2998,10 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
     AggregatedItem item,
     DetailSectionVisibility sections,
     AppLocalizations l10n,
-    MarqueeMetrics m,
-  ) {
+    MarqueeMetrics m, {
+    ItemDetailViewModel? vm,
+  }) {
+    final source = vm ?? _vm;
     _Section? group(
       String id,
       String title,
@@ -2931,11 +3028,11 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
 
     return [
       if (sections.shows(DetailSection.cast))
-        ?group('cast', l10n.cast, _vm.actors, count: true),
+        ?group('cast', l10n.castMembers, source.actors, count: true),
       if (sections.shows(DetailSection.crew))
         ?group('crew', l10n.marqueeDirectorsWriters, [
-          ..._vm.directors,
-          ..._vm.writers,
+          ...source.directors,
+          ...source.writers,
         ]),
     ];
   }
@@ -2964,7 +3061,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
             mainAxisSize: MainAxisSize.min,
             children: [
               MarqueeRowTitle(title: l10n.marqueePartOf, metrics: m),
-              SizedBox(height: (m.isTv ? 10 : 12) * m.scale),
+              SizedBox(height: detailRowHeadingGap * m.scale),
               // The banner ends Seerr's block elsewhere, so it leaves Down
               // alone: here the page's next stop takes it.
               Focus(
@@ -3060,19 +3157,8 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
                 controller: scroll,
               ),
             ),
-            // The same room over the posters as the other rows, for the
-            // focused one to grow into. The shared row adds its own 4.
-            SizedBox(
-              height:
-                  (m.isTv ? 10 : 12) * m.scale +
-                  MediaCard.focusHeadroom(
-                    m.posterCard * 1.5,
-                    expansion: widget.prefs.get(
-                      UserPreferences.cardFocusExpansion,
-                    ),
-                  ) -
-                  4,
-            ),
+            // The shared row leaves its own ring room over the posters.
+            SizedBox(height: detailRowHeadingGap * m.scale),
             SeerrAppearancesRow(
               items: items,
               prefs: widget.prefs,

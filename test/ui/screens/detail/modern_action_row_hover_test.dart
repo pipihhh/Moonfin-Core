@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,6 +58,12 @@ void main() {
 
     final offline = _Offline();
     when(() => offline.getItem(any())).thenAnswer((_) async => null);
+    when(
+      () => offline.getSeriesEpisodes(any()),
+    ).thenAnswer((_) async => const []);
+    when(
+      () => offline.getSeasonEpisodes(any()),
+    ).thenAnswer((_) async => const []);
     GetIt.instance.registerSingleton<OfflineRepository>(offline);
 
     final queue = _Queue();
@@ -69,15 +77,29 @@ void main() {
     await GetIt.instance.reset();
   });
 
-  Future<void> pumpRow(WidgetTester tester, double width) async {
+  Future<void> pumpRow(
+    WidgetTester tester,
+    double width, {
+    double? rowMaxWidth,
+    String type = 'Movie',
+  }) async {
     final vm = _ViewModel();
     when(() => vm.item).thenReturn(
       AggregatedItem(
         id: 'movie-1',
         serverId: 'server-1',
-        rawData: const {'Id': 'movie-1', 'Type': 'Movie'},
+        rawData: {'Id': 'movie-1', 'Type': type, 'SeriesId': 'series-1'},
       ),
     );
+    when(() => vm.seasonsLoaded).thenReturn(false);
+    when(() => vm.episodes).thenReturn([
+      AggregatedItem(
+        id: 'episode-1',
+        serverId: 'server-1',
+        rawData: const {'Id': 'episode-1', 'Type': 'Episode'},
+      ),
+    ]);
+    when(() => vm.nextUp).thenReturn(null);
     when(() => vm.isSeerrOnly).thenReturn(false);
     when(() => vm.supportsPersonalRating).thenReturn(false);
     when(() => vm.actionsSettled).thenReturn(true);
@@ -98,6 +120,7 @@ void main() {
                 itemId: 'movie-1',
                 onSelectedMediaSourceChanged: (_) {},
                 modernStyle: true,
+                rowMaxWidth: rowMaxWidth,
               ),
             ),
           ),
@@ -146,6 +169,51 @@ void main() {
     final tooltip = tester.widget<Tooltip>(find.byType(Tooltip).last);
     expect(find.text(tooltip.message!), findsOneWidget);
   });
+
+  testWidgets('a hero too narrow for every button folds the rest into More', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    await pumpRow(tester, 200, rowMaxWidth: 200);
+    await tester.pump(const Duration(milliseconds: 300));
+    final buttons = find
+        .descendant(
+          of: find.byType(DetailActionButtons),
+          matching: find.byType(MouseRegion),
+        )
+        .evaluate()
+        .map((e) => tester.getRect(find.byWidget(e.widget)))
+        .toList();
+    expect(buttons.length, greaterThan(2));
+    final tops = buttons.map((r) => r.top);
+    // Play and the circles differ by a pixel, a second line by a whole button.
+    expect(tops.reduce(max) - tops.reduce(min), lessThan(10));
+    expect(buttons.map((r) => r.right).reduce(max), lessThanOrEqualTo(200));
+    expect(find.byIcon(Icons.expand_more), findsOneWidget);
+  });
+
+  // Play is the one button of a series or season row that gives way, so a row
+  // too long for its line would squeeze it.
+  for (final type in ['Series', 'Season']) {
+    testWidgets('a $type row too long for the hero keeps Play whole', (
+      tester,
+    ) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+      await pumpRow(tester, 150, rowMaxWidth: 150, type: type);
+      await tester.pump(const Duration(milliseconds: 300));
+      final buttons = find.descendant(
+        of: find.byType(DetailActionButtons),
+        matching: find.byType(AnimatedContainer),
+      );
+      expect(tester.getSize(buttons.first).width, greaterThanOrEqualTo(54));
+      // Play and More are all a line this short holds.
+      expect(buttons, findsNWidgets(2));
+
+      await tester.tap(find.byIcon(Icons.expand_more));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(buttons.evaluate().length, greaterThan(2));
+    });
+  }
 
   testWidgets('focus grows a button in place, so it still animates', (
     tester,

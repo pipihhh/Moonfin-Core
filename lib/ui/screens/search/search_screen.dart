@@ -30,6 +30,7 @@ import '../../navigation/route_lifecycle_observer.dart';
 import '../../../util/artwork_request_size.dart';
 import '../../../util/platform_detection.dart';
 import '../../../util/game_library.dart';
+import '../../../util/item_watch_state.dart';
 import '../../../util/focus/dpad_keys.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../util/error_message.dart';
@@ -45,6 +46,7 @@ import '../../widgets/merged_copy_picker.dart';
 import '../../widgets/navigation_layout.dart';
 import '../../widgets/focus/context_menu_sheet.dart';
 import '../../widgets/focus/request_initial_focus.dart';
+import '../../widgets/scroll_gutter.dart';
 import '../../widgets/sliding_pill_tabs.dart';
 import '../../widgets/skeleton/skeleton_library_grid.dart';
 
@@ -987,7 +989,7 @@ class _SearchScreenState extends State<SearchScreen>
         activeRoute: Destinations.search,
         showBackButton: true,
         pinTopToolbar: true,
-        child: SafeArea(
+        child: ScrollGutterSafeArea(
           child: Column(
             children: [
               const SizedBox(height: 30),
@@ -1687,7 +1689,7 @@ class _SearchScreenState extends State<SearchScreen>
           Positioned(
             left: 6,
             right: 6,
-            bottom: (item.playedPercentage ?? 0) > 0 ? 16 : 6,
+            bottom: showsProgressBar(item.playedPercentage) ? 16 : 6,
             child: Align(
               alignment: Alignment.bottomLeft,
               child: _ServerBadge(name: serverName),

@@ -48,6 +48,8 @@ List the key changes included in this PR.
 ## Testing
 Describe how this change was tested.
 
+Tested on (device and OS version):
+
 - [ ] Tested on emulator / simulator
 - [ ] Tested on physical device
 - [ ] Manual testing completed

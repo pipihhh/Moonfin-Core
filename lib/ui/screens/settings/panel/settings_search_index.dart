@@ -123,7 +123,7 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
   required VoidCallback openThemeEditor,
 }) {
   final prefs = GetIt.instance<UserPreferences>();
-  final detailStyle = prefs.get(UserPreferences.detailScreenStyle);
+  final detailStyle = detailSettingsStyle(prefs);
   final seerrAvailable = GetIt.instance<PluginSyncService>().seerrAvailable;
   final tmdbAvailable = GetIt.instance<PluginSyncService>().tmdbAvailable;
   final pluginAvailable = GetIt.instance<PluginSyncService>().pluginAvailable;
@@ -253,7 +253,7 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
   );
   final imdbLists = _SearchSection(
     slug: 'imdb',
-    path: [l10n.appearance, l10n.homeScreen, 'IMDb Lists'],
+    path: [l10n.appearance, l10n.homeScreen, l10n.imdbListsTitle],
     icon: Icons.list_alt,
     open: () => push(const _ImdbListsScreen()),
   );
@@ -265,7 +265,7 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
   );
   final tmdbLists = _SearchSection(
     slug: 'tmdb',
-    path: [l10n.appearance, l10n.homeScreen, 'TMDB Lists'],
+    path: [l10n.appearance, l10n.homeScreen, l10n.tmdbListsTitle],
     icon: Icons.list_alt,
     open: () => push(const _TmdbListsScreen()),
   );
@@ -277,13 +277,13 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
   );
   final seerrLists = _SearchSection(
     slug: 'seerr-rows',
-    path: [l10n.appearance, l10n.homeScreen, 'Seerr Rows'],
+    path: [l10n.appearance, l10n.homeScreen, l10n.seerrRowsTitle],
     icon: Icons.list_alt,
     open: () => push(const _SeerrListsScreen()),
   );
   final customRows = _SearchSection(
     slug: 'custom-rows',
-    path: [l10n.appearance, l10n.homeScreen, 'Custom Rows'],
+    path: [l10n.appearance, l10n.homeScreen, l10n.customRowsTitle],
     icon: Icons.dashboard_customize,
     open: () => push(const _CustomListsScreen()),
   );
@@ -601,7 +601,7 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
         subtitle: l10n.scrollSensitivitySubtitle,
         keywords: ['mouse', 'wheel', 'speed', 'scrolling'],
       ),
-    if (!PlatformDetection.isWeb)
+    if (!PlatformDetection.isWeb && !PlatformDetection.isAppleTV)
       general.leaf(
         'confirm_exit',
         l10n.confirmExit,
@@ -792,7 +792,7 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
           : l10n.actionButtonsOnScreenDescription,
       keywords: ['more', 'overflow', 'buttons', 'actions'],
     ),
-    if (_showsModernTabs(detailStyle))
+    if (showsModernTabs(prefs))
       details.leaf(
         'pref_detail_expanded_tabs',
         l10n.expandedTabs,
@@ -834,6 +834,13 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
         l10n.detailUseSeriesThumbnails,
         subtitle: l10n.detailUseSeriesThumbnailsSubtitle,
         keywords: ['spoiler', 'thumbnails', 'series artwork'],
+      ),
+    if (detailStyle == DetailScreenStyle.minimalist)
+      details.leaf(
+        'pref_minimalist_episode_details',
+        l10n.minimalistEpisodeDetails,
+        subtitle: l10n.minimalistEpisodeDetailsSubtitle,
+        keywords: ['episodes', 'description', 'runtime', 'progress'],
       ),
     details.leaf(
       'pref_recommendation_system_source',
@@ -1033,7 +1040,7 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
       ),
     navigation.leaf(
       'pref_show_libraries_in_toolbar',
-      l10n.showLibrariesInToolbar,
+      l10n.showLibrariesInButton,
       subtitle: l10n.settingsShowLibrariesButtonInNavigation,
     ),
     navigation.leaf(
@@ -1313,8 +1320,8 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
       ),
     rowToggles.leaf(
       'pref_display_rewatch_row',
-      'Display Rewatch Row',
-      subtitle: 'Show Rewatch row in Home Sections',
+      l10n.displayRewatchRow,
+      subtitle: l10n.displayRewatchRowSubtitle,
       keywords: ['watch again'],
     ),
     rowToggles.leaf(
@@ -1581,6 +1588,14 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
         'oldest',
       ],
     ),
+    mediaBar.leaf('mediaBarOverlayColor', l10n.mediaBarOverlayColor, keywords: [
+      'tint',
+    ]),
+    mediaBar.leaf(
+      'mediaBarOverlayOpacity',
+      l10n.mediaBarOverlayOpacity,
+      keywords: ['transparency'],
+    ),
     mediaBar.leaf(
       'mediaBarEnableAdditionalRatings',
       l10n.additionalRatings,
@@ -1705,9 +1720,6 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
       video.leaf(
         'pref_apple_player_ui',
         l10n.settingsApplePlayerUi,
-        subtitle: PlatformDetection.isAppleTV
-            ? null
-            : l10n.settingsApplePlayerUiDescription,
         keywords: ['native player', 'apple tv player', 'player'],
       ),
     video.leaf(
@@ -2340,7 +2352,7 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
     automation.leaf(
       'enable_still_watching',
       l10n.stillWatchingPrompt,
-      subtitle: 'Prompt to Continue Watching after X consecutive episodes.',
+      subtitle: l10n.stillWatchingPromptDescription,
       keywords: ['are you still watching'],
     ),
 

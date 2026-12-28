@@ -1,3 +1,5 @@
+import 'package:playback_core/playback_core.dart' show deinterlaceCodecProfiles;
+
 import 'audio_capability_profile.dart';
 import '../platform/web_runtime_config.dart';
 import '../preference/preference_constants.dart';
@@ -243,6 +245,7 @@ class DeviceProfileBuilder {
     bool rendersAv1DoviViaHdr10BaseLayer = false,
     bool supportsVc1 = false,
     bool supportsMpeg4 = false,
+    bool supportsMpeg4Asp = true,
     int maxResolutionAvcWidth = 0,
     int maxResolutionAvcHeight = 0,
     int maxResolutionHevcWidth = 0,
@@ -546,6 +549,7 @@ class DeviceProfileBuilder {
       // Passed straight through, since the browser capability probe has nothing to say
       // about MPEG-4 Part 2 for the web build to override this with.
       supportsMpeg4: supportsMpeg4,
+      supportsMpeg4Asp: supportsMpeg4Asp,
       maxResolutionAvcWidth: effectiveMaxResolutionAvcWidth,
       maxResolutionAvcHeight: effectiveMaxResolutionAvcHeight,
       maxResolutionHevcWidth: effectiveMaxResolutionHevcWidth,
@@ -1187,6 +1191,7 @@ class DeviceProfileBuilder {
     required bool rendersAv1DoviViaHdr10BaseLayer,
     required bool supportsVc1,
     required bool supportsMpeg4,
+    required bool supportsMpeg4Asp,
     required int maxResolutionAvcWidth,
     required int maxResolutionAvcHeight,
     required int maxResolutionHevcWidth,
@@ -1472,6 +1477,14 @@ class DeviceProfileBuilder {
             property: 'VideoProfile',
             value: 'none',
           ),
+          // An allow list, since Plex and Silo can't rule a profile out. Plex
+          // calls Simple Profile `simple`.
+          if (supportsMpeg4 && !supportsMpeg4Asp)
+            _condition(
+              condition: 'EqualsAny',
+              property: 'VideoProfile',
+              value: 'Simple Profile|simple',
+            ),
         ],
       ),
     );
@@ -1666,22 +1679,7 @@ class DeviceProfileBuilder {
     );
 
     if (isWebProfile) {
-      for (final codec in const <String>['h264', 'hevc', 'av1']) {
-        profiles.add(
-          _codecProfile(
-            type: 'Video',
-            codec: codec,
-            conditions: <Map<String, dynamic>>[
-              _condition(
-                condition: 'NotEquals',
-                property: 'IsInterlaced',
-                value: 'true',
-                isRequired: false,
-              ),
-            ],
-          ),
-        );
-      }
+      profiles.addAll(deinterlaceCodecProfiles());
 
       // The web player always plays a file's first audio track, so picking
       // any other one has the server remux the stream with it.
