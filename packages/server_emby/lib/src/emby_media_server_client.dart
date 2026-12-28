@@ -230,10 +230,6 @@ class EmbyMediaServerClient extends MediaServerClient {
   late final AdminItemsApi adminItemsApi = EmbyAdminItemsApi(_dio);
 
   @override
-  late final GamesApi gamesApi = MoonbaseGamesApi(
-      _dio, () => _baseUrl, () => _accessToken, ServerType.emby);
-
-  @override
   void dispose() {
     _dio.close();
   }

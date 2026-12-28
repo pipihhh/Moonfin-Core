@@ -26,16 +26,13 @@ class PlexMediaServerClient extends MediaServerClient {
   String _baseUrl;
   String? _accessToken;
   String? _userId;
-  final GamesApi? Function(MediaServerClient client)? _gamesApi;
   final PlexUserConfigurationStore? _configStore;
 
   PlexMediaServerClient({
     required String baseUrl,
     required this.deviceInfo,
-    GamesApi? Function(MediaServerClient client)? gamesApi,
     PlexUserConfigurationStore? configStore,
   }) : _baseUrl = baseUrl,
-       _gamesApi = gamesApi,
        _configStore = configStore,
        _dio = Dio(
          BaseOptions(
@@ -207,11 +204,6 @@ class PlexMediaServerClient extends MediaServerClient {
 
   @override
   late final AdminItemsApi adminItemsApi = PlexAdminItemsApi(_dio, imageApi);
-
-  /// Retro games come from Moonbase's companion service, which the app finds
-  /// and signs for, since Plex itself has none.
-  @override
-  late final GamesApi? gamesApi = _gamesApi?.call(this);
 
   @override
   void dispose() {

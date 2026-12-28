@@ -49,7 +49,6 @@ import '../../../preference/home_rows.dart';
 import '../../../preference/home_section_config.dart';
 import '../../../preference/preference_constants.dart';
 import '../../../preference/user_preferences.dart';
-import '../../widgets/bidi_text.dart';
 import '../../widgets/exit_confirmation_dialog.dart';
 import '../../widgets/overlay_sheet.dart';
 import '../../widgets/quick_return_wrapper.dart';
@@ -58,8 +57,6 @@ import '../../../util/global_shortcut_focus.dart';
 import '../../widgets/focus/context_menu_sheet.dart';
 import '../../widgets/focus/locked_focus_row.dart';
 import '../../widgets/home_row_spacing.dart';
-import '../../widgets/game/game_poster_card.dart';
-import '../../widgets/game/retro_artwork_shape.dart';
 import '../../widgets/focus/row_glide.dart';
 import '../../../util/focus/dpad_keys.dart';
 import '../../../util/focus/input_mode_tracker.dart';
@@ -104,8 +101,7 @@ import '../../widgets/bounded_network_image.dart';
 import '../../navigation/route_lifecycle_observer.dart';
 import '../../screensaver/screensaver_controller.dart';
 import '../../util/home_row_title_localizer.dart';
-import '../../../util/game_library.dart';
-import '../../../util/overview_text.dart';
+import '../../../util/library_route.dart';
 import '../../../util/tmdb_thumb.dart';
 import 'home_backdrop.dart';
 import 'home_row_card_image.dart';
@@ -1036,9 +1032,6 @@ class HomeRowListState extends State<HomeRowList>
   List<double> _rowTopOffsets = [];
   List<double> _rowExtents = [];
   double _infoOverlayPlaceholder = 0;
-  // The game focused in a game row, by row id, for the Modern style's
-  // description under the row.
-  final _focusedGame = ValueNotifier<(String, AggregatedItem)?>(null);
   // How far the first row reaches up over the media bar, from the top of its
   // slot to the middle of its artwork, and the part of that its title and
   // cards cover. Both are 0 when the row doesn't peek.
@@ -1610,7 +1603,6 @@ class HomeRowListState extends State<HomeRowList>
   @override
   void dispose() {
     routeLifecycleObserver.unsubscribe(this);
-    _focusedGame.dispose();
     _screensaver.setHomePreviewActive(false);
     HardwareKeyboard.instance.removeHandler(_handleLateHardwareKey);
     FocusManager.instance.removeEarlyKeyEventHandler(_handleEarlyKey);
@@ -3422,8 +3414,6 @@ class HomeRowListState extends State<HomeRowList>
             (10 * metadataScale) +
             headroom;
       }
-    } else if (isGameHomeRow(row)) {
-      childHeight = _gameRowHeight(row, posterSize, prefs);
     } else if (row.rowType == HomeRowType.liveTv ||
         row.rowType == HomeRowType.watchParties ||
         row.rowType == HomeRowType.libraryTilesSmall) {
@@ -3473,8 +3463,7 @@ class HomeRowListState extends State<HomeRowList>
     final hasSubtitle = subtitle != null &&
         (row.rowType != HomeRowType.liveTv &&
             row.rowType != HomeRowType.watchParties &&
-            row.rowType != HomeRowType.libraryTilesSmall &&
-            !isGameHomeRow(row));
+            row.rowType != HomeRowType.libraryTilesSmall);
     final headerPaddingTop = homeRowHeaderTop(isRowsV2);
     final headerPaddingBottom = (row.id == 'mdblist_watching_now') ? 12.0 : (isRowsV2 ? 1.0 : 8.0);
     final titleHeight = 20.0 * metadataScale;
@@ -4616,11 +4605,6 @@ class HomeRowListState extends State<HomeRowList>
         220 * metadataScale,
         metadataScale: metadataScale,
       );
-    } else if (isGameHomeRow(row)) {
-      return _libraryRowExtent(
-        _gameRowHeight(row, posterSize, prefs),
-        metadataScale: metadataScale,
-      );
     } else if (row.rowType == HomeRowType.liveTv ||
         row.rowType == HomeRowType.watchParties ||
         row.rowType == HomeRowType.libraryTilesSmall) {
@@ -4679,8 +4663,8 @@ class HomeRowListState extends State<HomeRowList>
       if (isRowsV2) {
         topOffset = (safeTop + navbarHeight + 8.0).clamp(56.0, double.infinity);
       } else {
-        // Wide artwork and game rows keep still Classic cards in a Modern
-        // or Carousel row, and kept the old overlay switch's room there, so
+        // Wide artwork rows keep still Classic cards in a Modern or Carousel
+        // row, and kept the old overlay switch's room there, so
         // updating doesn't resize them.
         final stillInModern =
             homeRowsSettingsFor(
@@ -5618,14 +5602,6 @@ class HomeRowListState extends State<HomeRowList>
                         posterSize: posterSize,
                         rowIndex: rowIndex,
                       );
-                    } else if (isGameHomeRow(row)) {
-                      rowChild = _buildGamesRow(
-                        row,
-                        focusColor,
-                        cardExpansion,
-                        posterSize: posterSize,
-                        rowIndex: rowIndex,
-                      );
                     } else if (row.rowType == HomeRowType.liveTv) {
                       rowChild = _buildLiveTvRow(
                         row,
@@ -5893,165 +5869,6 @@ class HomeRowListState extends State<HomeRowList>
     );
   }
 
-  /// A Modern or Carousel game row has no top band, so it keeps room under
-  /// its cards for the focused game's description. Touch never focuses a
-  /// card.
-  bool _showsGameDescription(HomeRow row) =>
-      _modernSpacing(row) && !PlatformDetection.useMobileUi;
-
-  static const double _kGameDescriptionLineHeight = 1.4;
-
-  TextStyle _gameDescriptionStyle() =>
-      (Theme.of(context).textTheme.bodyMedium ?? const TextStyle(fontSize: 14))
-          .copyWith(
-            color: AppColorScheme.onSurface.withValues(alpha: 0.85),
-            height: _kGameDescriptionLineHeight,
-          );
-
-  /// Three lines of the description, then a gap before the next row.
-  double _gameDescriptionHeight() {
-    final fontSize = _gameDescriptionStyle().fontSize ?? 14;
-    final line =
-        MediaQuery.textScalerOf(context).scale(fontSize) *
-        _kGameDescriptionLineHeight;
-    return 4 + line * 3 + 24 * _desktopUiScaleFactor();
-  }
-
-  /// The cards with their titles, plus room under them for a focused card to
-  /// grow into.
-  double _gameCardsHeight(PosterSize posterSize, bool cardExpansion) {
-    final artHeight = _squarePosterSide(posterSize);
-    return artHeight +
-        (56 * _desktopUiScaleFactor()) +
-        _focusHeadroom(artHeight, cardExpansion);
-  }
-
-  double _gameRowHeight(
-    HomeRow row,
-    PosterSize posterSize,
-    UserPreferences prefs,
-  ) =>
-      _gameCardsHeight(
-        posterSize,
-        prefs.get(UserPreferences.cardFocusExpansion),
-      ) +
-      (_showsGameDescription(row) ? _gameDescriptionHeight() : 0);
-
-  /// A game library's recent games, each card shaped like its box art the way
-  /// the game screens draw it.
-  Widget _buildGamesRow(
-    HomeRow row,
-    Color focusColor,
-    bool cardExpansion, {
-    required PosterSize posterSize,
-    required int rowIndex,
-  }) {
-    final metadataScale = _desktopUiScaleFactor();
-    final artHeight = _squarePosterSide(posterSize);
-    final headroom = _focusHeadroom(artHeight, cardExpansion);
-    final cardWidth = artHeight / RetroArtworkShape.portraitHeightRatio;
-    final cells = [
-      for (final item in row.items)
-        RetroArtworkShape.cellFor(gameItemBoxartAspect(item)),
-    ];
-    final gamesApi = GetIt.instance<MediaServerClient>().gamesApi;
-    final showDescription = _showsGameDescription(row);
-
-    void open(AggregatedItem item) => context.push(
-      Destinations.gameDetailOf(gameItemLibraryId(item), item.id),
-    );
-
-    final cards = LockedFocusRow<AggregatedItem>(
-      key: _rowKey(rowIndex),
-      items: row.items,
-      hubKey: _hubKeyForRow(row),
-      controller: _rowHorizontalController(rowIndex),
-      height: _gameCardsHeight(posterSize, cardExpansion),
-      itemExtent: cardWidth,
-      itemExtentOf: (index) => cardWidth * cells[index].width,
-      itemSpacing: _rowItemSpacing(cardWidth, cardExpansion),
-      clipBehavior: cardExpansion ? Clip.none : Clip.hardEdge,
-      padding: _kHomeRowPadding.copyWith(bottom: 5 + headroom),
-      onIndexChanged: (_, item) {
-        _focusedGame.value = (row.id, item);
-        _onHomeRowTileFocused(item);
-      },
-      onFocusChange: (has) {
-        if (!has && _focusedGame.value?.$1 == row.id) _focusedGame.value = null;
-        _onRowFocusTracked(rowIndex, has);
-      },
-      onVerticalNavigation: (isUp) => _onRowVerticalNavigation(
-        rowIndex: rowIndex,
-        isUp: isUp,
-      ),
-      onLeftEdge: _onRowLeftEdge,
-      onTap: (_, item) => open(item),
-      itemBuilder: (ctx, item, index, isFocused) => GamePosterCard(
-        imageUrl: gamesApi?.thumbUrl(
-          libraryId: gameItemLibraryId(item),
-          gameId: item.id,
-        ),
-        title: item.name,
-        fileName: gameItemFileName(item),
-        seed: item.id,
-        width: cardWidth * cells[index].width,
-        imageHeight: cardWidth * cells[index].height,
-        artworkSlotHeight: artHeight,
-        externalIsFocused: isFocused,
-        focusColor: focusColor,
-        cardFocusExpansion: cardExpansion,
-        focusGrowsDown: true,
-        onTap: () => open(item),
-      ),
-    );
-
-    return _buildTitledRow(
-      key: _rowContainerKey(rowIndex),
-      title: _localizedRowTitle(row, AppLocalizations.of(context)),
-      rowIndex: rowIndex,
-      hasItems: true,
-      height: _gameRowHeight(row, posterSize, widget.prefs),
-      child: !showDescription
-          ? cards
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                cards,
-                SizedBox(
-                  height: _gameDescriptionHeight(),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(
-                      _kHomeRowLabelInset,
-                      4,
-                      _kHomeRowTrailingInset,
-                      0,
-                    ),
-                    child: ValueListenableBuilder<(String, AggregatedItem)?>(
-                      valueListenable: _focusedGame,
-                      builder: (context, focused, _) => Container(
-                        alignment: AlignmentDirectional.topStart,
-                        constraints: BoxConstraints(
-                          maxWidth: 1200 * metadataScale,
-                        ),
-                        child: BidiText(
-                          focused?.$1 == row.id
-                              ? cleanOverview(
-                                  focused!.$2.overview,
-                                ).replaceAll(RegExp(r'\s+'), ' ')
-                              : '',
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: _gameDescriptionStyle(),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-    );
-  }
-
   /// Rooms to join, newest first, then SyncPlay's groups on Jellyfin, then
   /// a card to start one.
   Widget _buildWatchPartiesRow(
@@ -6223,9 +6040,7 @@ class HomeRowListState extends State<HomeRowList>
           itemBuilder: (ctx, item, idx, isFocused) {
             final collectionType =
                 (item.rawData['CollectionType'] as String? ?? '').toLowerCase();
-            final icon = isGameLibrary(item.id, collectionType, item.name)
-                ? gameLibraryIcon
-                : _iconForCollectionType(collectionType);
+            final icon = _iconForCollectionType(collectionType);
             return Align(
               alignment: Alignment.topCenter,
               child: SizedBox.square(
@@ -7385,7 +7200,7 @@ class HomeRowListState extends State<HomeRowList>
     if (target.isCollection) {
       return Destinations.item(target.id, serverId: serverId);
     }
-    // Games, music and books each open their own screen, so the library's
+    // Music and books each open their own screen, so the library's
     // type decides the route.
     final views = await GetIt.instance<UserViewsRepository>()
         .getAllViewsIncludingHidden()
@@ -7528,8 +7343,7 @@ class HomeRowListState extends State<HomeRowList>
   );
 
   static void _navigateToLibrary(BuildContext context, AggregatedItem item) {
-    // Game libraries route to the EmulatorJS browser, everything else by its
-    // collection type. Shared with the sidebar, toolbar and bottom nav.
+    // Routes by collection type. Shared with the sidebar, toolbar and bottom nav.
     context.push(libraryRoute(
       item.id,
       item.rawData['CollectionType'] as String?,
@@ -7768,8 +7582,7 @@ class HomeRowListState extends State<HomeRowList>
         row.items.isNotEmpty &&
         row.rowType != HomeRowType.liveTv &&
         row.rowType != HomeRowType.watchParties &&
-        row.rowType != HomeRowType.libraryTilesSmall &&
-        !isGameHomeRow(row);
+        row.rowType != HomeRowType.libraryTilesSmall;
 
     ({String? url, double width, double aspectRatio}) imageOf(
       HomeRow row,

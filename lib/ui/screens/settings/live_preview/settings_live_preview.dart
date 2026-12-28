@@ -31,7 +31,6 @@ import '../../../../playback/subtitle_view_config.dart';
 import '../../../../preference/preference_constants.dart';
 import '../../../../preference/user_preferences.dart';
 import '../../../../util/device_performance.dart';
-import '../../../../util/game_library.dart' show isGameLibrary;
 import '../../../../util/platform_detection.dart';
 import '../../../../util/playback_time_label.dart';
 import '../../../screensaver/bouncing_box.dart';
@@ -101,16 +100,11 @@ List<SettingsPreviewScene> get settingsPreviewScenes => [
     SettingsPreviewScene.library,
 ];
 
-/// The first library of one of [types] in the user's order. A games library
-/// can carry any of them, and opens the games screen instead.
+/// The first library of one of [types] in the user's order.
 AggregatedLibrary? _firstLibrary(Set<String> types) => SetupPreviewData
     .libraries
     .value
-    .where(
-      (l) =>
-          types.contains(l.collectionType) &&
-          !isGameLibrary(l.id, l.collectionType, l.name),
-    )
+    .where((l) => types.contains(l.collectionType))
     .firstOrNull;
 
 AggregatedLibrary? get _videoLibrary => _firstLibrary(const {'movies', 'tvshows'});

@@ -17,7 +17,6 @@ import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/widgets/focus/hub_focus_memory.dart';
 import 'package:moonfin/ui/widgets/navigation_layout.dart';
-import 'package:moonfin/util/game_library.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 import 'package:playback_core/playback_core.dart';
@@ -58,11 +57,6 @@ class _FakePluginSyncService extends ChangeNotifier
 class _FakeSessionRepository extends Fake implements SessionRepository {
   @override
   String? get activeUserId => null;
-}
-
-class _FakeGameLibraryRegistry extends Fake implements GameLibraryRegistry {
-  @override
-  Future<void> refresh() async {}
 }
 
 class FakePlaybackManager extends Fake implements PlaybackManager {
@@ -107,7 +101,6 @@ Future<({UserPreferences prefs, FakePlaybackManager playback})>
   getIt.registerSingleton<SeerrPreferences>(
     SeerrPreferences(store, _FakeSessionRepository()),
   );
-  getIt.registerSingleton<GameLibraryRegistry>(_FakeGameLibraryRegistry());
   getIt.registerSingleton<PlaybackManager>(playback);
   getIt.registerSingleton<MediaServerClientFactory>(_FakeClientFactory());
   getIt.registerSingleton<ServerMessagesService>(_FakeServerMessages());

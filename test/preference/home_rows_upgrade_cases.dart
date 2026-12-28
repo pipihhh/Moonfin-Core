@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
-import 'package:moonfin/data/models/aggregated_item.dart';
 import 'package:moonfin/data/models/home_row.dart';
 import 'package:moonfin/preference/home_rows.dart';
 import 'package:moonfin/preference/home_section_config.dart';
@@ -8,7 +7,6 @@ import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/screens/home/home_row_card_image.dart';
 import 'package:moonfin/ui/screens/home/home_row_look.dart';
-import 'package:moonfin/util/game_library.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -26,18 +24,6 @@ final upgradeTestRows = <HomeRow>[
   const HomeRow(id: 'seerr_studios', title: 'Studios', rowType: HomeRowType.pluginDynamic),
   const HomeRow(id: 'studios', title: 'Studios', rowType: HomeRowType.studios),
   const HomeRow(id: 'mdblist_watching_now', title: 'Watching Now', rowType: HomeRowType.pluginDynamic),
-  HomeRow(
-    id: 'games',
-    title: 'Games',
-    rowType: HomeRowType.latestMedia,
-    items: [
-      AggregatedItem(
-        id: 'g1',
-        serverId: 's1',
-        rawData: const {'Id': 'g1', 'Type': 'Game', 'GameLibraryId': 'lib', 'GameFileName': 'a.n64'},
-      ),
-    ],
-  ),
 ];
 
 bool _legacyWideArtworkRow(HomeRow row) =>
@@ -59,7 +45,7 @@ class LegacyHomeLook {
   HomeRowsStyle get style => prefs.get(UserPreferences.homeRowsStyle);
 
   bool modern(HomeRow row) =>
-      style.usesModernCards && !_legacyWideArtworkRow(row) && !isGameHomeRow(row);
+      style.usesModernCards && !_legacyWideArtworkRow(row);
 
   bool carousel(HomeRow row) =>
       style == HomeRowsStyle.carousel && modern(row) && !row.isAudio && !_isMyMedia(row);

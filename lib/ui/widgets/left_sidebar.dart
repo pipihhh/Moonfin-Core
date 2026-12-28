@@ -26,7 +26,7 @@ import '../../util/audio_artwork_url.dart';
 import '../../util/clock_format.dart';
 import '../../util/focus/dpad_keys.dart';
 import '../../util/focus/input_mode_tracker.dart';
-import '../../util/game_library.dart';
+import '../../util/library_route.dart';
 import '../../util/live_tv_library.dart';
 import '../../util/overlay_color_palette.dart';
 import '../../util/platform_detection.dart';
@@ -351,7 +351,6 @@ class _LeftSidebarState extends State<LeftSidebar> with RouteAware {
                 .getAggregatedLibraries()
           : await _viewsRepo.getUserViews();
 
-      unawaited(GetIt.instance<GameLibraryRegistry>().refresh());
 
       final filtered = useMultiServer
           ? await GetIt.instance<LibraryScopeService>().withoutHiddenLibraries(

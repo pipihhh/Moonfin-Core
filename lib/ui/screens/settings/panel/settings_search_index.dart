@@ -136,10 +136,6 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
   final playlistsOnAnyServer = playlistsOnAnySignedInServer();
   final moonfinPluginOnAnyServer = moonfinPluginOnAnySignedInServer();
   final seerrOnAnyServer = seerrOnAnySignedInServer();
-  // Retro games come from the Moonfin plugin's game libraries.
-  final gamesOnAnyServer = anySignedInServerSupports(
-    (f) => f.supportsRetroGames,
-  );
   final friendsAvailable =
       GetIt.instance<AchievementsService>().socialAvailable;
 
@@ -404,18 +400,6 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
     path: [l10n.playback, l10n.skippingAndAutoplay],
     icon: Icons.queue_play_next,
     open: () => push(const _AutomationQueueScreen()),
-  );
-  final emulatorCores = _SearchSection(
-    slug: 'emulator-cores',
-    path: [l10n.playback, l10n.emulatorCores],
-    icon: Icons.videogame_asset,
-    open: () => push(const EmulatorCoresScreen()),
-  );
-  final downloadedGames = _SearchSection(
-    slug: 'downloaded-games',
-    path: [l10n.playback, l10n.downloadedGames],
-    icon: Icons.videogame_asset,
-    open: () => push(const DownloadedGamesScreen()),
   );
   final syncplay = _SearchSection(
     slug: 'syncplay',
@@ -2443,25 +2427,6 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
         keywords: ['delete downloads'],
       ),
     ],
-
-    if (canToggleGameBackend && gamesOnAnyServer)
-      playback.leaf(
-        'pref_use_native_emulator',
-        l10n.useNativeEmulator,
-        subtitle: l10n.useNativeEmulatorSubtitle,
-        keywords: ['games', 'retroarch'],
-      ),
-    if (usesOnScreenControls)
-      playback.leaf(
-        'pref_game_playback_orientation',
-        l10n.gameOrientation,
-        subtitle: l10n.gameOrientationSubtitle,
-        keywords: ['rotate', 'landscape', 'portrait', 'games'],
-      ),
-    if (supportsCoreDownloads && usesNativeGameBackend && gamesOnAnyServer)
-      emulatorCores.screen(keywords: ['retroarch', 'games', 'systems']),
-    if (usesNativeGameBackend)
-      downloadedGames.screen(keywords: ['roms', 'storage']),
 
     syncplay.screen(
       keywords: ['watch together', 'watch party', 'syncplay', 'group', 'sync'],

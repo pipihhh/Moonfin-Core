@@ -41,7 +41,6 @@ import '../../../data/utils/bounded_concurrency.dart';
 import '../../../util/calendar_days.dart';
 import '../../../util/date_format_util.dart';
 import '../../../util/episode_labels.dart';
-import '../../../util/game_library.dart';
 import '../../../util/platform_detection.dart';
 import '../../../util/server_section_title.dart';
 import '../../../util/server_url.dart';
@@ -1059,9 +1058,6 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
       unawaited(_mediaBarViewModel.load(force: true));
       // The user asked for a fresh Home, so the libraries are read again too.
       final getIt = GetIt.instance;
-      if (getIt.isRegistered<GameLibraryRegistry>()) {
-        getIt<GameLibraryRegistry>().invalidate();
-      }
       if (getIt.isRegistered<UserViewsRepository>()) {
         getIt<UserViewsRepository>().invalidateViews();
       }
@@ -1995,21 +1991,11 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
 
     final views = await viewsFuture;
     final Set<String> latestExcludes = await configFuture;
-    if (GetIt.instance.isRegistered<GameLibraryRegistry>()) {
-      await GetIt.instance<GameLibraryRegistry>().refresh();
-    }
-
-    bool isGames(AggregatedLibrary lib) =>
-        isGameLibrary(lib.id, lib.collectionType, lib.name);
-
-    // In Kids Mode games are only reachable through My Games.
-    final kidsMode = _prefs.get(UserPreferences.kidsModeEnabled);
     final filteredViews = views.where((lib) {
       final collectionType = lib.collectionType.toLowerCase();
       if (collectionType == 'playlists' ||
           collectionType == 'boxsets' ||
-          collectionType == 'livetv' ||
-          (kidsMode && isGames(lib))) {
+          collectionType == 'livetv') {
         return false;
       }
       return !latestExcludes.contains(lib.id);
@@ -2017,14 +2003,6 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
 
     Future<HomeRow?> rowFor(AggregatedLibrary lib) async {
       try {
-        if (isGames(lib)) {
-          return await _loadGameRow(
-            lib,
-            id: '${idPrefix}_${lib.id}',
-            title: mergedTitle(currentAppLocalizations(), lib.name),
-            rowType: rowType,
-          );
-        }
         return await load(lib, lib.collectionType.toLowerCase());
       } catch (_) {
         return null;
@@ -2039,10 +2017,8 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
           .toList();
     }
 
-    // Game rows hold games, not media, so they never merge with a library's.
-    final gameRows = Future.wait(filteredViews.where(isGames).map(rowFor));
     final grouped = <String, List<AggregatedLibrary>>{};
-    for (final lib in filteredViews.where((lib) => !isGames(lib))) {
+    for (final lib in filteredViews) {
       grouped.putIfAbsent(lib.collectionType.toLowerCase(), () => []).add(lib);
     }
 
@@ -2089,34 +2065,7 @@ class HomeViewModel extends ChangeNotifier implements HomeRowSource {
       );
     }
 
-    return [
-      ...mergedRows,
-      ...(await gameRows).whereType<HomeRow>().where((row) => row.items.isNotEmpty),
-    ];
-  }
-
-  /// A game library's recent row comes from Moonbase, since the server
-  /// itself can't see the games. A server without the route leaves it out.
-  Future<HomeRow?> _loadGameRow(
-    AggregatedLibrary lib, {
-    required String id,
-    required String title,
-    required HomeRowType rowType,
-  }) async {
-    final gamesApi = _client.gamesApi;
-    if (gamesApi == null) return null;
-    final games = await gamesApi.getRecentGames(
-      lib.id,
-      released: rowType == HomeRowType.recentlyReleased,
-    );
-    final items = [for (final game in games) gameHomeItem(game, lib.id, _serverId)];
-    return HomeRow(
-      id: id,
-      title: title,
-      items: items,
-      rowType: rowType,
-      totalCount: items.length,
-    );
+    return mergedRows;
   }
 
   static DateTime? _parseDate(dynamic value) => parseServerDate(value);

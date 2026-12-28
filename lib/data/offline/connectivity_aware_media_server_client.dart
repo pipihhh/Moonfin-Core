@@ -204,8 +204,5 @@ class ConnectivityAwareMediaServerClient
   ClientLogApi? get clientLogApi => _online.clientLogApi;
 
   @override
-  GamesApi? get gamesApi => _online.gamesApi;
-
-  @override
   void dispose() => _online.dispose();
 }

@@ -29,7 +29,6 @@ import '../../navigation/destinations.dart';
 import '../../navigation/route_lifecycle_observer.dart';
 import '../../../util/artwork_request_size.dart';
 import '../../../util/platform_detection.dart';
-import '../../../util/game_library.dart';
 import '../../../util/item_watch_state.dart';
 import '../../../util/focus/dpad_keys.dart';
 import '../../../l10n/app_localizations.dart';
@@ -289,9 +288,6 @@ class _SearchScreenState extends State<SearchScreen>
     if (_tabIsSeerr(_selectedTab)) {
       return _vm.seerrResults.isEmpty ? null : _vm.seerrResults.first.id;
     }
-    if (_tabIsGames(_selectedTab)) {
-      return _vm.gameResults.isEmpty ? null : _vm.gameResults.first.game.id;
-    }
     final gi = _groupIndex(_selectedTab);
     if (gi >= 0 && gi < _vm.results.length) {
       final items = _vm.results[gi].items;
@@ -380,15 +376,14 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  // Seerr and Games are leading special tabs (when they have results), then the
-  // All tab, then the group tabs.
+  // Seerr is a leading special tab (when it has results), then the All tab,
+  // then the group tabs.
   bool get _hasSeerr => _vm.seerrResults.isNotEmpty;
-  bool get _hasGames => _vm.gameResults.isNotEmpty;
   bool get _hasSmart => !_vm.smartResults.isEmpty;
 
   int get _tabCount {
     final hasContent =
-        _vm.results.isNotEmpty || _hasSeerr || _hasGames || _hasSmart;
+        _vm.results.isNotEmpty || _hasSeerr || _hasSmart;
     return hasContent ? _leadingTabCount + 1 + _vm.results.length : 0;
   }
 
@@ -397,17 +392,14 @@ class _SearchScreenState extends State<SearchScreen>
       ? const []
       : [
           if (_hasSeerr) 'seerr',
-          if (_hasGames) 'games',
           'all',
           for (final group in _vm.results) group.itemTypes.first,
         ];
 
   // How many special tabs sit before the All tab. This is also the All index.
-  int get _leadingTabCount => (_hasSeerr ? 1 : 0) + (_hasGames ? 1 : 0);
+  int get _leadingTabCount => _hasSeerr ? 1 : 0;
 
   bool _tabIsSeerr(int index) => _hasSeerr && index == 0;
-
-  bool _tabIsGames(int index) => _hasGames && index == (_hasSeerr ? 1 : 0);
 
   bool _tabIsAll(int index) => index == _leadingTabCount;
 
@@ -1134,14 +1126,12 @@ class _SearchScreenState extends State<SearchScreen>
       case SearchState.ready
           when _vm.results.isEmpty &&
               _vm.seerrResults.isEmpty &&
-              !_hasGames &&
               !_hasSmart &&
               _pendingSources.isNotEmpty:
         return Center(child: _buildStillSearching());
       case SearchState.ready
           when _vm.results.isEmpty &&
               _vm.seerrResults.isEmpty &&
-              !_hasGames &&
               !_hasSmart:
         return Center(
           child: Text(
@@ -1171,7 +1161,6 @@ class _SearchScreenState extends State<SearchScreen>
     return [
       if (_vm.seerrPending)
         GetIt.instance<SeerrPreferences>().labelOrDefault(l10n.seerr),
-      if (_vm.gamesPending) l10n.games,
     ];
   }
 
@@ -1203,7 +1192,6 @@ class _SearchScreenState extends State<SearchScreen>
   int _currentTabItemCount() {
     if (_tabIsAll(_selectedTab)) return 0;
     if (_tabIsSeerr(_selectedTab)) return _vm.seerrResults.length;
-    if (_tabIsGames(_selectedTab)) return _vm.gameResults.length;
     final gi = _groupIndex(_selectedTab);
     if (gi >= 0 && gi < _vm.results.length) {
       return _vm.results[gi].items.length;
@@ -1223,12 +1211,10 @@ class _SearchScreenState extends State<SearchScreen>
     final totalCount =
         _vm.results.fold<int>(0, (s, g) => s + g.items.length) +
         _vm.seerrResults.length +
-        _vm.gameResults.length +
         _vm.smartResults.items.length +
         _vm.smartResults.seerr.length;
     final labels = <String>[
       if (_hasSeerr) '$seerrLabel: ${_vm.seerrResults.length}',
-      if (_hasGames) '${l10n.games}: ${_vm.gameResults.length}',
       '${l10n.all}: $totalCount',
       for (final group in _vm.results)
         '${localizeSearchGroupTitle(group.title, l10n)}: ${group.items.length}',
@@ -1434,7 +1420,6 @@ class _SearchScreenState extends State<SearchScreen>
     final groups = _vm.results;
 
     final hasSeerr = _vm.seerrResults.isNotEmpty;
-    final hasGames = _vm.gameResults.isNotEmpty;
     final smartItems = _vm.smartResults.items;
     final smartSeerr = _vm.smartResults.seerr;
     _allRowIds = [
@@ -1442,16 +1427,14 @@ class _SearchScreenState extends State<SearchScreen>
       if (smartSeerr.isNotEmpty) 'smart_seerr',
       for (final g in groups) g.itemTypes.first,
       if (hasSeerr) 'seerr',
-      if (hasGames) 'games',
     ];
     // Smart search rows come first, then the library groups, then the Seerr
-    // and Games rows when present.
+    // row when present.
     final rowLens = <int>[
       if (smartItems.isNotEmpty) smartItems.length,
       if (smartSeerr.isNotEmpty) smartSeerr.length,
       for (final g in groups) g.items.length,
       if (hasSeerr) _vm.seerrResults.length,
-      if (hasGames) _vm.gameResults.length,
     ];
 
     final rows = <Widget>[];
@@ -1563,28 +1546,6 @@ class _SearchScreenState extends State<SearchScreen>
         ),
       );
     }
-    if (hasGames) {
-      final gamesRow = rows.length;
-      final cardWidth = 108.0;
-      rows.add(
-        LibraryRow(
-          key: _allRowKey(gamesRow),
-          title: l10n.games,
-          rowHeight: cardWidth / (2 / 3) + 56,
-          children: [
-            for (var c = 0; c < _vm.gameResults.length; c++)
-              _buildAllGameCard(
-                gamesRow,
-                c,
-                cardWidth,
-                rowLens,
-                focusColor,
-                cardFocusExpansion,
-              ),
-          ],
-        ),
-      );
-    }
 
     return BottomNavPadded(
       fallback: 32,
@@ -1628,24 +1589,6 @@ class _SearchScreenState extends State<SearchScreen>
   ) {
     return _seerrResultCard(
       item: _vm.seerrResults[col],
-      width: cardWidth,
-      focusColor: focusColor,
-      cardFocusExpansion: cardFocusExpansion,
-      focusNode: _allCardNode(row, col),
-      onNavKey: (node, event) => _onAllCardKey(row, col, rowLens, event),
-    );
-  }
-
-  Widget _buildAllGameCard(
-    int row,
-    int col,
-    double cardWidth,
-    List<int> rowLens,
-    Color focusColor,
-    bool cardFocusExpansion,
-  ) {
-    return _gameResultCard(
-      index: col,
       width: cardWidth,
       focusColor: focusColor,
       cardFocusExpansion: cardFocusExpansion,
@@ -1795,11 +1738,10 @@ class _SearchScreenState extends State<SearchScreen>
     final focusColor = Color(prefs.get(UserPreferences.focusColor).colorValue);
     final cardFocusExpansion = prefs.get(UserPreferences.cardFocusExpansion);
     final isSeerr = _tabIsSeerr(_selectedTab);
-    final isGames = _tabIsGames(_selectedTab);
     final count = _currentTabItemCount();
     if (count == 0) return const SizedBox.shrink();
 
-    final imageAspect = (isSeerr || isGames)
+    final imageAspect = isSeerr
         ? 2 / 3
         : MediaCard.aspectRatioForType(
             _vm.results[_groupIndex(_selectedTab)].items.first.type,
@@ -1835,15 +1777,6 @@ class _SearchScreenState extends State<SearchScreen>
           itemCount: count,
           itemBuilder: (context, index) => isSeerr
               ? _buildSeerrCell(
-                  index,
-                  columns,
-                  count,
-                  cellWidth,
-                  focusColor,
-                  cardFocusExpansion,
-                )
-              : isGames
-              ? _buildGameCell(
                   index,
                   columns,
                   count,
@@ -1913,56 +1846,6 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  // Shared game card body, used by both the grid and the All-tab rows.
-  Widget _gameResultCard({
-    required int index,
-    required double width,
-    required Color focusColor,
-    required bool cardFocusExpansion,
-    required FocusNode? focusNode,
-    required KeyEventResult Function(FocusNode, KeyEvent)? onNavKey,
-  }) {
-    final result = _vm.gameResults[index];
-    final game = result.game;
-    return MediaCard(
-      title: gameDisplayTitle(game.title, game.fileName),
-      subtitle: game.system,
-      imageUrl: gameThumbUrl(result.libraryId, game.id),
-      width: width,
-      aspectRatio: 2 / 3,
-      itemType: 'Game',
-      focusColor: focusColor,
-      cardFocusExpansion: cardFocusExpansion,
-      focusNode: focusNode,
-      onKeyEvent: onNavKey,
-      onTap: () => context.push(
-        Destinations.gameDetailOf(result.libraryId, game.id),
-      ),
-    );
-  }
-
-  Widget _buildGameCell(
-    int index,
-    int columns,
-    int count,
-    double cellWidth,
-    Color focusColor,
-    bool cardFocusExpansion,
-  ) {
-    return _gameResultCard(
-      index: index,
-      width: cellWidth,
-      focusColor: focusColor,
-      cardFocusExpansion: cardFocusExpansion,
-      focusNode: getGridItemFocusNode(index),
-      onNavKey: (node, event) => _onGridKey(
-        index: index,
-        columns: columns,
-        count: count,
-        event: event,
-      ),
-    );
-  }
 }
 
 class _ServerBadge extends StatelessWidget {

@@ -11,7 +11,7 @@ import '../../../data/models/aggregated_library.dart';
 import '../../../data/repositories/user_views_repository.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../util/focus/scroll_utils.dart';
-import '../../../util/game_library.dart';
+import '../../../util/library_route.dart';
 import '../../../util/platform_detection.dart';
 import '../../navigation/home_refresh_bus.dart';
 import '../../widgets/focus/request_initial_focus.dart';

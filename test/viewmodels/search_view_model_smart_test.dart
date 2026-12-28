@@ -156,7 +156,6 @@ void main() {
       itemsApi = _MockItemsApi();
       pluginSync = _MockPluginSync();
       when(() => client.itemsApi).thenReturn(itemsApi);
-      when(() => client.gamesApi).thenReturn(null);
       when(() => client.baseUrl).thenReturn('http://jf');
       when(() => client.serverType).thenReturn(ServerType.jellyfin);
       when(() => pluginSync.smartSearchEnabled).thenReturn(true);

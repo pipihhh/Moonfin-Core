@@ -95,9 +95,6 @@ class FeatureDetector {
   /// plugins have.
   bool get supportsFullMoonfinPlugin => _isJellyfin || _isEmby;
 
-  /// Moonbase's retro games, which Moonbase for Plex serves too.
-  bool get supportsRetroGames => supportsFullMoonfinPlugin || _isPlex;
-
   /// Remote control: listing the account's other sessions and sending them
   /// play, pause and navigation commands (the Jellyfin/Emby Sessions API).
   /// Silo has no equivalent, and its Watch Together is a separate protocol.

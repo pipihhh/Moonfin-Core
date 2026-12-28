@@ -4,7 +4,7 @@ import 'package:moonfin_design/moonfin_design.dart';
 import '../../../data/models/aggregated_library.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../preference/preference_constants.dart';
-import '../../../util/game_library.dart';
+import '../../../util/library_route.dart';
 import '../../navigation/destinations.dart';
 import '../adaptive/sf_symbol.dart';
 import 'bottom_nav_controller.dart';

@@ -12,7 +12,7 @@ import '../../platform_detection.dart';
 import 'android_gamepad_channel.dart';
 import 'gamepad_axis_gate.dart';
 import 'gamepad_key_synthesizer.dart';
-import 'gamepad_suppressor.dart';
+import 'gamepad_duplicate_guard.dart';
 
 /// Drives the UI from a game controller by turning pad input into the same key
 /// events a keyboard or TV remote would produce.
@@ -83,8 +83,6 @@ class _GamepadNavigationScopeState extends State<GamepadNavigationScope> {
   @override
   void initState() {
     super.initState();
-    // Installed here rather than when a game opens, so stick navigation works
-    // from launch.
     AndroidGamepadChannel.ensureInstalled();
     _prefs = GetIt.instance<UserPreferences>();
     _prefs.addListener(_onPreferencesChanged);
@@ -133,7 +131,6 @@ class _GamepadNavigationScopeState extends State<GamepadNavigationScope> {
   void _startListening() {
     if (_subscription != null) return;
     _duplicateGuard.start();
-    GamepadSuppressor.depth.addListener(_onSuppressionChanged);
     _subscription = (widget.events ?? Gamepads.normalizedEvents).listen(
       _onGamepadEvent,
       // A plugin-side failure shouldn't take the app down. The user falls back
@@ -146,15 +143,7 @@ class _GamepadNavigationScopeState extends State<GamepadNavigationScope> {
     if (_subscription == null) return;
     _subscription!.cancel();
     _subscription = null;
-    GamepadSuppressor.depth.removeListener(_onSuppressionChanged);
     _duplicateGuard.stop();
-    _releaseEverything();
-  }
-
-  void _onSuppressionChanged() {
-    if (!GamepadSuppressor.suppressed) return;
-    // Something else took the pad mid-hold, so drop everything we think is
-    // down rather than leaving a key stuck or a scroll running.
     _releaseEverything();
   }
 
@@ -165,7 +154,6 @@ class _GamepadNavigationScopeState extends State<GamepadNavigationScope> {
   }
 
   void _onGamepadEvent(NormalizedGamepadEvent event) {
-    if (GamepadSuppressor.suppressed) return;
     final button = event.button;
     if (button != null) {
       _onButton(button, pressed: event.value != 0);

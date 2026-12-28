@@ -3,22 +3,6 @@ import 'package:moonfin/ui/navigation/destinations.dart';
 
 void main() {
   group('a player route', () {
-    test('records an explicit hardware-rendering opt-out', () {
-      expect(
-        Destinations.gamePlayerOf(
-          'library',
-          'game',
-          core: 'n64',
-          hardwareRenderingEnabled: false,
-        ),
-        contains('hw=0'),
-      );
-      expect(
-        Destinations.gamePlayerOf('library', 'game', core: 'n64'),
-        isNot(contains('hw=0')),
-      );
-    });
-
     test('covers every fullscreen playback screen', () {
       for (final path in [
         Destinations.videoPlayer,
@@ -30,7 +14,6 @@ void main() {
         '/player/photo/item1',
         '/player/next-up/item1',
         '/player/still-watching/item1',
-        '/game-player/lib1/game1',
       ]) {
         expect(Destinations.isPlayerRoute(path), isTrue, reason: path);
       }
@@ -43,8 +26,6 @@ void main() {
         Destinations.liveTv,
         Destinations.liveTvGuide,
         '/item/item1',
-        '/game/lib1/game1',
-        '/games/lib1',
       ]) {
         expect(Destinations.isPlayerRoute(path), isFalse, reason: path);
       }
@@ -72,7 +53,6 @@ void main() {
         Destinations.trailerPlayer,
         '/player/book/item1',
         '/player/photo/item1',
-        '/game-player/lib1/game1',
       ]) {
         expect(
           Destinations.playsThroughPlaybackManager(path),
@@ -109,9 +89,8 @@ void main() {
   });
 
   group('the back key', () {
-    test('is left to the screens that read it themselves', () {
+    test('is left to the screen that reads it itself', () {
       expect(Destinations.routeReadsBackKey(Destinations.videoPlayer), isTrue);
-      expect(Destinations.routeReadsBackKey('/game-player/lib1/game1'), isTrue);
     });
 
     test('is still handled for the playback screens that do not', () {
@@ -134,8 +113,7 @@ void main() {
       for (final path in [
         Destinations.home,
         '/item/item1',
-        '/game/lib1/game1',
-        '/game-players',
+        '/players',
       ]) {
         expect(Destinations.routeReadsBackKey(path), isFalse, reason: path);
       }

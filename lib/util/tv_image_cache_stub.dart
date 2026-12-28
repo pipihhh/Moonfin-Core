@@ -26,12 +26,6 @@ Future<void> enforceImageCacheBudget(
   bool throttle = false,
 }) async {}
 
-Future<void> enforceGameArtworkCacheBudget({bool throttle = false}) async {}
-
-Future<void> retainGameArtworkCacheScope(String scope) async {}
-
-void releaseGameArtworkCacheScope(String scope) {}
-
 Future<void> clearImageDiskCache() async {}
 
 Future<void> flushImageCacheIndex() async {}

@@ -103,19 +103,6 @@ void main() {
     });
   });
 
-  test('never closes while a game runs', () {
-    idle((async, controller) {
-      controller.setGameActive(true);
-      async.elapse(const Duration(hours: 3));
-      expect(controller.visible.value, isFalse);
-      expect(manager.events, isEmpty);
-
-      controller.setGameActive(false);
-      async.elapse(const Duration(minutes: 30));
-      expect(manager.events, ['exit']);
-    });
-  });
-
   test('a paused title is stopped and reported before the app closes', () {
     manager.queueService.setQueue([
       const AggregatedItem(id: 'film', serverId: 'server', rawData: {}),

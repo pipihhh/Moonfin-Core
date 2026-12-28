@@ -35,16 +35,6 @@ class SearchResultGroup {
       SearchResultGroup(title: title, itemTypes: itemTypes, items: items ?? this.items);
 }
 
-/// A single retro game that matched the query. Games live behind the Moonbase
-/// plugin rather than the normal /Items search, so they carry their owning
-/// [libraryId] (which [GameSummary] itself does not expose) for navigation.
-class GameSearchResult {
-  final String libraryId;
-  final GameSummary game;
-
-  const GameSearchResult({required this.libraryId, required this.game});
-}
-
 /// What Moonbase's natural-language search found: library items as item
 /// cards, and titles the library lacks in Seerr's own search result shape.
 class SmartSearchResults {
@@ -172,15 +162,10 @@ class SearchViewModel extends ChangeNotifier {
   List<SeerrDiscoverItem> get seerrResults =>
       _kidsMode ? const [] : _seerrResults;
 
-  List<GameSearchResult> _gameResults = const [];
-  List<GameSearchResult> get gameResults => _gameResults;
-
-  // Seerr and Games come from the Moonbase plugin. When it answers slowly the
-  // results show without them, and these say they're still on the way.
+  // Seerr comes from the Moonbase plugin. When it answers slowly the results
+  // show without it, and this says it's still on the way.
   bool _seerrPending = false;
   bool get seerrPending => _seerrPending && !_kidsMode;
-  bool _gamesPending = false;
-  bool get gamesPending => _gamesPending;
 
   SmartSearchResults _smartResults = SmartSearchResults.empty;
   SmartSearchResults get smartResults => _kidsMode
@@ -189,10 +174,6 @@ class SearchViewModel extends ChangeNotifier {
   // The query [_smartResults] answered, so searching it again (on submit after
   // the debounce already ran) keeps the rows up until the new answer lands.
   String _smartQuery = '';
-
-  // All games across every game library, fetched once per session and filtered
-  // client-side since the plugin exposes no search endpoint.
-  Future<List<GameSearchResult>>? _allGamesFuture;
 
   Object? _error;
   Object? get error => _error;
@@ -208,7 +189,7 @@ class SearchViewModel extends ChangeNotifier {
   static const _peopleGrace = Duration(seconds: 1);
   static const _peopleTimeout = Duration(seconds: 10);
   static const _smartTimeout = Duration(seconds: 10);
-  // How long the results wait for Seerr and Games before showing without them.
+  // How long the results wait for Seerr before showing without it.
   static const _pluginGrace = Duration(seconds: 1);
 
   // Counts searches, so people that answer late only fill in their own search.
@@ -267,9 +248,7 @@ class SearchViewModel extends ChangeNotifier {
     if (trimmed.isEmpty) {
       _results = const [];
       _seerrResults = const [];
-      _gameResults = const [];
       _seerrPending = false;
-      _gamesPending = false;
       _smartResults = SmartSearchResults.empty;
       _smartQuery = '';
       _state = SearchState.idle;
@@ -278,7 +257,6 @@ class SearchViewModel extends ChangeNotifier {
     }
 
     _seerrPending = false;
-    _gamesPending = false;
     _state = SearchState.loading;
     notifyListeners();
 
@@ -294,7 +272,6 @@ class SearchViewModel extends ChangeNotifier {
     _query = trimmed;
     _debounceTimer?.cancel();
     _seerrPending = false;
-    _gamesPending = false;
     _state = SearchState.loading;
     notifyListeners();
     _executeSearch(trimmed);
@@ -313,16 +290,10 @@ class SearchViewModel extends ChangeNotifier {
           : _searchGroups();
       final seerrFuture = _fetchSeerrResults(query);
       final smartFuture = _fetchSmartResults(query);
-      final gamesFuture = _scopedParentId != null
-          ? Future.value(const <GameSearchResult>[])
-          : _fetchGameResults(query);
-      // A slow plugin holds these up, so they get a moment from the start of
-      // the search and fill in later when they take longer.
+      // A slow plugin holds this up, so it gets a moment from the start of
+      // the search and fills in later when it takes longer.
       final seerrInTime = seerrFuture
           .then<List<SeerrDiscoverItem>?>((found) => found)
-          .timeout(_pluginGrace, onTimeout: () => null);
-      final gamesInTime = gamesFuture
-          .then<List<GameSearchResult>?>((found) => found)
           .timeout(_pluginGrace, onTimeout: () => null);
 
       final (groups, peopleFuture) = _scopedParentId != null
@@ -341,15 +312,14 @@ class SearchViewModel extends ChangeNotifier {
               Future.value(const <AggregatedItem>[]),
             )
           : await _buildGroupedGlobalResults(query, activeGroups);
-      final (seerr, games) = await (seerrInTime, gamesInTime).wait;
+      final seerr = await seerrInTime;
 
       // With nothing else to show, the results wait for smart search and
-      // people instead of coming up empty. Seerr or Games still on the way
-      // count as something to show, so the screen can say so.
+      // people instead of coming up empty. Seerr still on the way
+      // counts as something to show, so the screen can say so.
       final hasLibraryResults =
           groups.any((g) => g.items.isNotEmpty) ||
-          (seerr?.isNotEmpty ?? true) ||
-          (games?.isNotEmpty ?? true);
+          (seerr?.isNotEmpty ?? true);
       final smart = hasLibraryResults ? null : await smartFuture;
       final hasOtherResults = hasLibraryResults || !(smart?.isEmpty ?? true);
       final people = hasOtherResults
@@ -363,8 +333,6 @@ class SearchViewModel extends ChangeNotifier {
       _results = _withPeople(groups, people ?? const []);
       _seerrResults = seerr ?? const [];
       _seerrPending = seerr == null;
-      _gameResults = games ?? const [];
-      _gamesPending = games == null;
       if (smart != null || _smartQuery != query) {
         _smartResults = smart ?? SmartSearchResults.empty;
         _smartQuery = query;
@@ -385,16 +353,6 @@ class SearchViewModel extends ChangeNotifier {
             if (run != _searchRun || query != _query) return;
             _seerrResults = found;
             _seerrPending = false;
-            notifyListeners();
-          }),
-        );
-      }
-      if (games == null) {
-        unawaited(
-          gamesFuture.then((found) {
-            if (run != _searchRun || query != _query) return;
-            _gameResults = found;
-            _gamesPending = false;
             notifyListeners();
           }),
         );
@@ -581,42 +539,6 @@ class SearchViewModel extends ChangeNotifier {
     }
   }
 
-  Future<List<GameSearchResult>> _fetchGameResults(String query) async {
-    // Games have no search endpoint, so the whole set is matched here and the
-    // folding is this side's to do.
-    final q = foldForSearch(query.trim());
-    if (q.isEmpty || q.startsWith('studio:')) return const [];
-    final gamesApi = _client.gamesApi;
-    if (gamesApi == null) return const [];
-    try {
-      _allGamesFuture ??= _fetchAllGames(gamesApi);
-      final all = await _allGamesFuture!;
-      return all
-          .where(
-            (r) =>
-                foldForSearch(r.game.title).contains(q) ||
-                foldForSearch(r.game.fileName).contains(q),
-          )
-          .take(_resultLimit)
-          .toList();
-    } catch (_) {
-      _allGamesFuture = null;
-      return const [];
-    }
-  }
-
-  Future<List<GameSearchResult>> _fetchAllGames(GamesApi gamesApi) async {
-    final libraries = await gamesApi.getLibraries();
-    final perLibrary = await Future.wait(
-      libraries.map((library) async {
-        final games = await gamesApi.getGames(library.id);
-        return games.map(
-          (game) => GameSearchResult(libraryId: library.id, game: game),
-        );
-      }),
-    );
-    return perLibrary.expand((results) => results).toList();
-  }
 
   @override
   void dispose() {

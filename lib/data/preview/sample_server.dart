@@ -78,9 +78,6 @@ class SampleMediaServerClient implements MediaServerClient {
   @override
   ClientLogApi? get clientLogApi => null;
   @override
-  GamesApi? get gamesApi => null;
-
-  @override
   AuthApi get authApi => _unavailable;
   @override
   PlaybackApi get playbackApi => _unavailable;

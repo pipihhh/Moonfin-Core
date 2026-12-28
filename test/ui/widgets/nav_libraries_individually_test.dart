@@ -19,7 +19,6 @@ import 'package:moonfin/ui/widgets/expandable_icon_button.dart';
 import 'package:moonfin/ui/widgets/left_sidebar.dart';
 import 'package:moonfin/ui/widgets/navigation_layout.dart';
 import 'package:moonfin/ui/widgets/top_toolbar.dart';
-import 'package:moonfin/util/game_library.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:playback_core/playback_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -56,13 +55,6 @@ class _FakePluginSyncService extends ChangeNotifier
 class _FakeSessionRepository extends Fake implements SessionRepository {
   @override
   String? get activeUserId => null;
-}
-
-class _FakeGameLibraryRegistry extends Fake implements GameLibraryRegistry {
-  @override
-  bool get loaded => false;
-  @override
-  Future<void> refresh() async {}
 }
 
 class _FakePlaybackManager extends Fake implements PlaybackManager {
@@ -152,7 +144,6 @@ void main() {
     getIt.registerSingleton<SeerrPreferences>(
       SeerrPreferences(store, _FakeSessionRepository()),
     );
-    getIt.registerSingleton<GameLibraryRegistry>(_FakeGameLibraryRegistry());
     getIt.registerSingleton<PlaybackManager>(_FakePlaybackManager());
     getIt.registerSingleton<MediaServerClientFactory>(_FakeClientFactory());
   });

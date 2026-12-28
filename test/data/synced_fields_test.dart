@@ -174,7 +174,6 @@ void main() {
     'imdbRowsSortOrder',
     'interfaceStyle',
     'keyboardStyle',
-    'kidsModeGameIds',
     'kidsModeMovieIds',
     'kidsModeShowIds',
     'languageOverride',
@@ -469,7 +468,6 @@ void main() {
         'tmdbApiKey',
         'kidsModeShowIds',
         'kidsModeMovieIds',
-        'kidsModeGameIds',
       });
     });
 

@@ -2,7 +2,6 @@ import '../../../data/models/home_row.dart';
 import '../../../preference/home_rows.dart';
 import '../../../preference/home_section_config.dart';
 import '../../../preference/user_preferences.dart';
-import '../../../util/game_library.dart';
 import '../../../util/platform_detection.dart';
 import 'home_view_model.dart';
 
@@ -117,9 +116,9 @@ class HomeRowLook {
       }
       return classic(details: details);
     }
-    // Portrait cards would crop wide logo artwork, and game rows draw the
-    // game screens' cards, so both keep still Classic cards.
-    if (_isWideArtworkRow(row) || isGameHomeRow(row)) {
+    // Portrait cards would crop wide logo artwork, so it keeps still Classic
+    // cards.
+    if (_isWideArtworkRow(row)) {
       return const HomeRowLook(
         modernSpacing: true,
         cards: HomeRowCards.classic,

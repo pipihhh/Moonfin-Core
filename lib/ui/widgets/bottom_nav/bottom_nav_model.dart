@@ -74,8 +74,7 @@ bool bottomNavTabMatchesRoute(BottomNavTab tab, String route) {
         under('/library-view') ||
         under('/folder') ||
         under('/music') ||
-        under('/books') ||
-        under('/games'),
+        under('/books'),
     BottomNavTab.favorites => route == Destinations.allFavorites,
     BottomNavTab.genres => route == Destinations.allGenres,
     BottomNavTab.liveTv => under(Destinations.liveTv),

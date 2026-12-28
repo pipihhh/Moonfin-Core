@@ -12,7 +12,7 @@ import '../../../data/services/media_server_client_factory.dart';
 import '../../../data/services/seerr/seerr_api_models.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../util/focus/dpad_keys.dart';
-import '../../../util/game_library.dart';
+import '../../../util/library_route.dart';
 import '../../navigation/destinations.dart';
 import '../offline_aware_image.dart';
 import 'nav_art.dart';
@@ -94,7 +94,6 @@ List<AtlasLink> atlasLibraryLinks(
     serverId: lib.serverId,
   );
   final links = [AtlasLink(l10n.browseAll, main)];
-  if (isGameLibrary(lib.id, lib.collectionType, lib.name)) return links;
   switch (lib.collectionType.toLowerCase()) {
     case 'music':
       links.addAll([
@@ -134,7 +133,6 @@ List<AtlasLink> atlasLibraryLinks(
 AtlasPanelSpec atlasLibrarySpec(AppLocalizations l10n, AggregatedLibrary lib) {
   final type = lib.collectionType.toLowerCase();
   if (type == 'livetv') return atlasLiveTvSpec(l10n);
-  final isGame = isGameLibrary(lib.id, lib.collectionType, lib.name);
   final isMusic = type == 'music';
   return AtlasPanelSpec(
     key: 'lib:${lib.serverId}:${lib.id}',
@@ -143,7 +141,7 @@ AtlasPanelSpec atlasLibrarySpec(AppLocalizations l10n, AggregatedLibrary lib) {
     cardsTitle: isMusic ? null : l10n.navContinueIn(lib.name),
     postersTitle: l10n.recentlyAdded,
     squarePosters: isMusic,
-    load: isGame ? null : () => _loadLibrary(lib, resume: !isMusic),
+    load: () => _loadLibrary(lib, resume: !isMusic),
   );
 }
 

@@ -32,11 +32,10 @@ typedef _KidsHome = ({
   AggregatedItem? keep,
   List<AggregatedItem> fresh,
   List<AggregatedItem> shows,
-  bool games,
 });
 
-/// Home in Kids Mode: a hello, big buttons for My Shows, My Movies and My
-/// Games, one big card that picks up where the child left off, the newest
+/// Home in Kids Mode: a hello, big buttons for My Shows and My
+/// Movies, one big card that picks up where the child left off, the newest
 /// movies, and their most watched shows as round faces.
 ///
 /// Sized from a 1280 by 720 layout scaled to fit, so a TV shows all of it
@@ -142,14 +141,10 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> with RouteAware {
         kidsPickedIds(_prefs.get(UserPreferences.kidsModeShowIds)),
       ),
     );
-    final games = (_client.gamesApi?.getLibraries() ?? Future.value(const []))
-        .then((libraries) => libraries.isNotEmpty, onError: (_) => false);
-
     final data = (
       keep: await keep,
       fresh: await fresh,
       shows: (await shows).take(_faceCount).toList(),
-      games: await games,
     );
     if (mounted) setState(() => _data = data);
   }
@@ -163,7 +158,6 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> with RouteAware {
         keep: keep,
         fresh: data.fresh,
         shows: data.shows,
-        games: data.games,
       ),
     );
   }
@@ -267,14 +261,6 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> with RouteAware {
         onSelect: () => context.push(Destinations.kidsMovies),
         onDown: _focusBelowHeader,
       ),
-      if (data.games)
-        KidsPill(
-          k: k,
-          label: l10n.kidsGamesTitle,
-          leading: _pillIcon(Icons.sports_esports_rounded, k),
-          onSelect: () => context.push(Destinations.kidsGames),
-          onDown: _focusBelowHeader,
-        ),
     ];
 
     final card = keep == null

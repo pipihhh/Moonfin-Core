@@ -3,7 +3,6 @@ import 'dart:math' show min;
 import 'package:server_core/server_core.dart';
 
 import '../../util/accent_folding.dart';
-import '../../util/game_library.dart';
 import '../models/aggregated_item.dart';
 import 'blocked_ratings.dart';
 
@@ -207,70 +206,4 @@ List<AggregatedItem> _byPlays(
       return byPlays != 0 ? byPlays : a.$1.compareTo(b.$1);
     });
   return [for (final entry in ranked) entry.$2];
-}
-
-/// A game on Kids Mode's My Games screen, the library it lives in and the
-/// shape of its box art when the server knows it.
-typedef KidsGame = ({
-  String libraryId,
-  GameSummary game,
-  String title,
-  double? boxartAspect,
-});
-
-/// The games for My Games: the ones an admin picked, or every game in the game
-/// libraries the account can open when nobody picked any, by title.
-Future<List<KidsGame>> loadKidsGames(
-  GamesApi gamesApi,
-  List<String> pickedIds,
-) async {
-  final picked = pickedIds.toSet();
-  final libraries = await gamesApi.getLibraries();
-  final perLibrary = await Future.wait([
-    for (final library in libraries)
-      gamesApi
-          .getGames(library.id)
-          .then(
-            (games) => [
-              for (final game in games)
-                if (picked.isEmpty || picked.contains(game.id))
-                  (library.id, game),
-            ],
-          )
-          .catchError((Object _) => <(String, GameSummary)>[]),
-  ]);
-  final kept = [for (final games in perLibrary) ...games];
-  final aspects = await _boxartAspects(gamesApi, kept);
-  return [
-    for (final (libraryId, game) in kept)
-      (
-        libraryId: libraryId,
-        game: game,
-        title: gameHeadlineTitle(game.title, game.fileName),
-        boxartAspect: aspects[game.id],
-      ),
-  ]..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-}
-
-/// Box art shapes by game id, from the artwork manifest of each system the
-/// games come from. A server without one leaves the covers portrait.
-Future<Map<String, double>> _boxartAspects(
-  GamesApi gamesApi,
-  List<(String, GameSummary)> games,
-) async {
-  final systems = {
-    for (final (libraryId, game) in games)
-      if (game.system.isNotEmpty) (libraryId, game.system),
-  };
-  final manifests = await Future.wait([
-    for (final (libraryId, system) in systems)
-      gamesApi
-          .getArtworkManifest(libraryId, systemId: system)
-          .catchError((Object _) => null),
-  ]);
-  return {
-    for (final manifest in manifests)
-      for (final entry in manifest?.entries ?? const [])
-        entry.gameId: ?entry.artwork['boxart']?.aspectRatio,
-  };
 }

@@ -2,7 +2,6 @@ import 'dart:async';
 
 enum AudioProducer {
   mainPlayback,
-  game,
   mediaBarTrailer,
   inlinePreview,
   themeMusic,
@@ -10,7 +9,7 @@ enum AudioProducer {
 
 /// Why an owner is losing audio. An ambient handoff is one ambient source
 /// giving way to another, where a soft transition like a crossfade is fine.
-/// An exclusive revoke means main playback or a game needs the session now,
+/// An exclusive revoke means main playback needs the session now,
 /// and the acquire is awaited on the playback start path, so owners should
 /// release immediately rather than fade.
 enum RevokeReason { exclusive, ambientHandoff, background }

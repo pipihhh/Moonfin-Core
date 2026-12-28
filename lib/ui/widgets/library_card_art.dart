@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/models/aggregated_item.dart';
-import '../../util/game_library.dart';
+import '../../util/library_route.dart';
 import 'bounded_network_image.dart';
 import 'media_card.dart';
 
@@ -24,15 +24,14 @@ class LibraryCardArt extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = imageUrl;
     final collectionType = item.rawData['CollectionType'] as String? ?? '';
-    final isGame = isGameLibrary(item.id, collectionType, item.name);
     final gradient = LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: _tileColors(collectionType, isGame),
+      colors: _tileColors(collectionType),
     );
     final tile = _TypeTile(
       name: item.name,
-      icon: isGame ? gameLibraryIcon : libraryTypeIcon(collectionType),
+      icon: libraryTypeIcon(collectionType),
       gradient: gradient,
     );
     return LayoutBuilder(
@@ -86,8 +85,7 @@ class LibraryCardArt extends StatelessWidget {
     );
   }
 
-  static List<Color> _tileColors(String collectionType, bool isGame) {
-    if (isGame) return const [Color(0xFF593091), Color(0xFF1F1443)];
+  static List<Color> _tileColors(String collectionType) {
     return switch (collectionType.toLowerCase()) {
       'movies' => const [Color(0xFF2D5E8F), Color(0xFF123242)],
       'tvshows' => const [Color(0xFF2D8F8F), Color(0xFF12423A)],

@@ -72,7 +72,6 @@ void main() {
       itemsApis[id] = itemsApi;
       when(() => client.itemsApi).thenReturn(itemsApi);
       when(() => client.imageApi).thenReturn(_MockImageApi());
-      when(() => client.gamesApi).thenReturn(null);
       when(() => client.serverType).thenReturn(ServerType.jellyfin);
       when(() => itemsApi.getPersons(
         searchTerm: any(named: 'searchTerm'),

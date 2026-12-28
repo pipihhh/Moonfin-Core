@@ -422,7 +422,6 @@ final List<SyncedField> syncedFields = <SyncedField>[
   // Picked by a server admin. A push from the device would overwrite their pick.
   SyncedField('kidsModeShowIds', UserPreferences.kidsModeShowIds, SyncCodec.csvList, receiveOnly: true),
   SyncedField('kidsModeMovieIds', UserPreferences.kidsModeMovieIds, SyncCodec.csvList, receiveOnly: true),
-  SyncedField('kidsModeGameIds', UserPreferences.kidsModeGameIds, SyncCodec.csvList, receiveOnly: true),
   SyncedField('radarrCalendarShowCinema', UserPreferences.radarrCalendarShowCinema, SyncCodec.boolean),
   SyncedField('radarrCalendarShowDate', UserPreferences.radarrCalendarShowDate, SyncCodec.boolean),
   SyncedField('radarrCalendarHideDownloaded', UserPreferences.radarrCalendarHideDownloaded, SyncCodec.boolean),

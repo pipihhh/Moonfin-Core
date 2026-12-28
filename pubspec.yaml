@@ -88,7 +88,7 @@ dependencies:
 
   # Gamepad UI navigation on desktop and iOS. Android is left out on purpose,
   # because this plugin's setup wants to override the same Activity methods
-  # MainActivity already uses for the emulator, and pads there already arrive
+  # MainActivity already uses for pad navigation, and pads there already arrive
   # as key events anyway.
   #
   # Raw input stream only. The companion flutter_gamepads widget layer isn't
@@ -194,7 +194,6 @@ dependencies:
   firebase_core: ^4.11.0
   firebase_messaging: ^16.4.1
   firebase_app_installations: ^0.4.5
-  pointer_interceptor: ^0.10.1+2
   flutter_markdown_plus: ^1.0.12
   markdown: ^7.3.1
 
@@ -312,9 +311,7 @@ flutter:
     - assets/icons/social/
     - assets/fonts/
     - assets/subtitle_fonts/
-    - assets/licenses/cores/
     - assets/reader/
-    - assets/after_hours/
 
   fonts:
     # The web engine fetches Roboto from fonts.gstatic.com unless it finds a

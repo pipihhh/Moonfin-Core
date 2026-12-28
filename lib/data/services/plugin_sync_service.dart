@@ -2093,7 +2093,6 @@ class PluginSyncService extends ChangeNotifier {
       for (final (key, pref) in [
         ('kidsModeShowIds', UserPreferences.kidsModeShowIds),
         ('kidsModeMovieIds', UserPreferences.kidsModeMovieIds),
-        ('kidsModeGameIds', UserPreferences.kidsModeGameIds),
       ]) {
         if (resolved[key] is! List) _storeSynced(pref, '');
       }

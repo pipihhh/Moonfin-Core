@@ -14,8 +14,6 @@ import '../../navigation/destinations.dart';
 import '../../widgets/focus/focus_theme.dart';
 import '../../widgets/focus/focusable_wrapper.dart';
 import '../../widgets/focus/request_initial_focus.dart';
-import '../../widgets/game/game_poster_card.dart';
-import '../../widgets/game/retro_artwork_shape.dart';
 import '../../widgets/kids/kids_pieces.dart';
 import '../../widgets/nav_styles/nav_back_guard.dart';
 import '../../widgets/navigation_layout.dart';
@@ -221,125 +219,7 @@ class _KidsShowsScreenState extends State<KidsShowsScreen> {
   }
 }
 
-/// My Games in Kids Mode: the games a child may play, as box art.
-class KidsGamesScreen extends StatefulWidget {
-  const KidsGamesScreen({super.key});
-
-  @override
-  State<KidsGamesScreen> createState() => _KidsGamesScreenState();
-}
-
-class _KidsGamesScreenState extends State<KidsGamesScreen> {
-  final _gamesApi = GetIt.instance<MediaServerClient>().gamesApi;
-  final _prefs = GetIt.instance<UserPreferences>();
-  final _firstGame = FocusNode(debugLabel: 'kids_first_game');
-  late final Future<List<KidsGame>> _games = _gamesApi == null
-      ? Future.value(const [])
-      : loadKidsGames(
-          _gamesApi,
-          kidsPickedIds(_prefs.get(UserPreferences.kidsModeGameIds)),
-        ).catchError((Object _) => <KidsGame>[]);
-
-  @override
-  void dispose() {
-    _firstGame.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return _KidsPage(
-      title: l10n.kidsGamesTitle,
-      activeRoute: Destinations.home,
-      body: FutureBuilder<List<KidsGame>>(
-        future: _games,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final games = snapshot.data ?? const <KidsGame>[];
-          if (games.isEmpty) return _KidsPage.empty(l10n.kidsGamesEmpty);
-          final tv = PlatformDetection.isTV;
-          final width = tv ? 150.0 : 108.0;
-          final focusColor = Color(
-            _prefs.get(UserPreferences.focusColor).colorValue,
-          );
-          final expand = _prefs.get(UserPreferences.cardFocusExpansion);
-          final gap = tv ? 40.0 : 24.0;
-          final cells = [
-            for (final entry in games)
-              RetroArtworkShape.cellFor(entry.boxartAspect),
-          ];
-          Widget card(int index) {
-            final entry = games[index];
-            return GamePosterCard(
-              imageUrl: _gamesApi!.thumbUrl(
-                libraryId: entry.libraryId,
-                gameId: entry.game.id,
-              ),
-              title: entry.game.title,
-              fileName: entry.game.fileName,
-              seed: entry.game.id,
-              width: width * cells[index].width,
-              imageHeight: width * cells[index].height,
-              artworkSlotHeight: width * RetroArtworkShape.portraitHeightRatio,
-              focusNode: index == 0 ? _firstGame : null,
-              focusColor: focusColor,
-              cardFocusExpansion: expand,
-              onTap: () => context.push(
-                Destinations.gameDetailOf(entry.libraryId, entry.game.id),
-              ),
-            );
-          }
-
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              // Covers keep their own shape, so each row takes as many as fit.
-              final room = constraints.maxWidth - _KidsPage.sidePadding * 2;
-              final rows = <List<int>>[];
-              var used = double.infinity;
-              for (var i = 0; i < games.length; i++) {
-                final cardWidth = width * cells[i].width;
-                if (used + gap + cardWidth > room) {
-                  rows.add([i]);
-                  used = cardWidth;
-                } else {
-                  rows.last.add(i);
-                  used += gap + cardWidth;
-                }
-              }
-              return RequestInitialFocus(
-                targetNode: _firstGame,
-                child: ListView.separated(
-                  padding: EdgeInsets.fromLTRB(
-                    _KidsPage.sidePadding,
-                    28,
-                    _KidsPage.sidePadding,
-                    40,
-                  ),
-                  itemCount: rows.length,
-                  separatorBuilder: (_, _) => SizedBox(height: tv ? 24 : 16),
-                  itemBuilder: (context, row) => Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final index in rows[row]) ...[
-                        if (index != rows[row].first) SizedBox(width: gap),
-                        card(index),
-                      ],
-                    ],
-                  ),
-                ),
-              );
-            },
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// The frame My Shows, My Movies and My Games share: the nav, a big title and
+/// The frame My Shows and My Movies share: the nav, a big title and
 /// whatever sits under it.
 class _KidsPage extends StatelessWidget {
   final String title;

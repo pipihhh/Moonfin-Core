@@ -32,7 +32,7 @@ import '../../../preference/seerr_preferences.dart';
 import '../../../preference/user_preferences.dart';
 import '../../../util/clock_format.dart';
 import '../../../util/date_format_util.dart';
-import '../../../util/game_library.dart' show libraryIcon;
+import '../../../util/library_route.dart' show libraryIcon;
 import '../../../util/live_tv_library.dart'
     show isLiveTvLibrary, librariesForNav;
 import '../../../util/original_title.dart';

@@ -18,7 +18,6 @@ import '../../../data/services/server_messages_service.dart';
 import '../../../preference/bottom_nav_tabs.dart';
 import '../../../preference/preference_constants.dart';
 import '../../../preference/user_preferences.dart';
-import '../../../util/game_library.dart';
 import '../../../util/live_tv_library.dart';
 import '../../../util/signed_in_server_features.dart';
 import '../../../util/user_image_url.dart';
@@ -258,9 +257,6 @@ class BottomNavController extends ChangeNotifier {
               .getAggregatedLibraries()
           : await _viewsRepo.getUserViews();
 
-      if (GetIt.instance.isRegistered<GameLibraryRegistry>()) {
-        unawaited(GetIt.instance<GameLibraryRegistry>().refresh());
-      }
 
       final filtered = useMultiServer
           ? await GetIt.instance<LibraryScopeService>()

@@ -1,25 +1,6 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'gamepad_key_synthesizer.dart';
-
-/// Turns gamepad UI navigation off while something else owns the controller.
-///
-/// A depth counter rather than a flag, so overlapping owners can't
-/// un-suppress each other on the way out.
-class GamepadSuppressor {
-  GamepadSuppressor._();
-
-  static final ValueNotifier<int> depth = ValueNotifier<int>(0);
-
-  static bool get suppressed => depth.value > 0;
-
-  static void push() => depth.value++;
-
-  static void pop() {
-    if (depth.value > 0) depth.value--;
-  }
-}
 
 /// Guards against the same physical input arriving twice.
 ///

@@ -12,7 +12,7 @@ import '../ui/navigation/destinations.dart';
 import '../ui/screens/settings/live_preview/settings_live_preview.dart';
 import '../ui/screens/settings/settings_side_panel.dart';
 import '../ui/widgets/settings/settings_panel.dart';
-import '../util/game_library.dart';
+import '../util/library_route.dart';
 import '../util/live_tv_library.dart';
 import '../util/platform_detection.dart';
 

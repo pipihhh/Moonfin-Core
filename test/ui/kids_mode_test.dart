@@ -203,69 +203,6 @@ void main() {
     });
   });
 
-  group('My Games', () {
-    GameSummary game(String id, String title) =>
-        GameSummary(id: id, title: title, system: 'nes', core: '', fileName: '');
-    final games = _FakeGames({
-      'lib1': [game('g1', 'Tetris'), game('g2', 'Duck Hunt')],
-      'lib2': [game('g3', 'asteroids')],
-    });
-    List<String> ids(List<KidsGame> list) => [for (final g in list) g.game.id];
-
-    test('with none picked, every game the account can open, by title', () async {
-      final list = await loadKidsGames(games, const []);
-      expect(ids(list), ['g3', 'g2', 'g1']);
-      expect(list.first.libraryId, 'lib2');
-    });
-
-    test('with some picked, only those', () async {
-      expect(ids(await loadKidsGames(games, const ['g1', 'g3'])), ['g3', 'g1']);
-    });
-
-    test('a library that fails leaves the others standing', () async {
-      final broken = _FakeGames({
-        'lib1': [game('g1', 'Tetris')],
-        'bad': null,
-      });
-      expect(ids(await loadKidsGames(broken, const [])), ['g1']);
-    });
-
-    test('no game library means no games', () async {
-      expect(await loadKidsGames(_FakeGames({}), const []), isEmpty);
-    });
-
-    test('each cover keeps its box art shape when the server knows it', () async {
-      final withArt = _FakeGames(
-        {
-          'lib1': [game('g1', 'Tetris'), game('g2', 'Duck Hunt')],
-        },
-        manifests: {
-          'nes': const GameArtworkManifest(
-            generation: '1',
-            entries: [
-              GameArtworkManifestEntry(
-                gameId: 'g1',
-                artwork: {
-                  'boxart': GameArtworkDescriptor(
-                    state: 'thumbnailReady',
-                    width: 400,
-                    height: 300,
-                  ),
-                },
-              ),
-            ],
-          ),
-        },
-      );
-      final list = await loadKidsGames(withArt, const []);
-      expect({for (final g in list) g.game.id: g.boxartAspect}, {
-        'g1': 400 / 300,
-        'g2': null,
-      });
-      expect((await loadKidsGames(games, const [])).first.boxartAspect, isNull);
-    });
-  });
-
   group('home sections', () {
     Future<UserPreferences> withSections(
       List<HomeSectionConfig> configs, {
@@ -953,37 +890,6 @@ class _FakeClient implements MediaServerClient {
 
   @override
   String get baseUrl => 'http://server';
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Game libraries by id. A null list is a library whose games fail to load.
-class _FakeGames implements GamesApi {
-  _FakeGames(this.libraries, {this.manifests = const {}});
-
-  final Map<String, List<GameSummary>?> libraries;
-
-  /// Artwork manifests by system. Any other system has none, like an older
-  /// server.
-  final Map<String, GameArtworkManifest> manifests;
-
-  @override
-  Future<GameArtworkManifest?> getArtworkManifest(
-    String libraryId, {
-    required String systemId,
-    String? knownGeneration,
-    Object? cancellationOwner,
-  }) async => manifests[systemId] ?? (throw StateError('no manifest'));
-
-  @override
-  Future<List<GameLibrary>> getLibraries() async => [
-    for (final id in libraries.keys) GameLibrary(id: id, name: id),
-  ];
-
-  @override
-  Future<List<GameSummary>> getGames(String libraryId, {String? system}) async =>
-      libraries[libraryId] ?? (throw StateError('no games'));
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

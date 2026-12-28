@@ -26,7 +26,6 @@ import '../../data/repositories/tmdb_repository.dart';
 import '../../data/repositories/user_views_repository.dart';
 import '../../data/repositories/search_repository.dart';
 import '../../data/repositories/item_mutation_repository.dart';
-import '../../util/game_library.dart';
 import '../../data/services/background_service.dart';
 import '../../data/services/access_schedule_service.dart';
 import '../../data/services/app_update_service.dart';
@@ -45,9 +44,6 @@ import '../../data/services/incomplete_recordings_service.dart';
 import '../../data/services/recording_owners_service.dart';
 import '../../data/services/server_messages_service.dart';
 import '../../data/services/server_pin_service.dart';
-import '../../data/services/retro_artwork/retro_artwork_activity_gate.dart';
-import '../../data/services/retro_artwork/retro_artwork_cache.dart';
-import '../../data/services/retro_artwork/retro_artwork_disk_cache.dart';
 import '../../data/services/connectivity_service.dart';
 import '../../data/services/custom_external_lists_service.dart';
 import '../../data/services/download_service.dart';
@@ -104,7 +100,6 @@ void resetUserScopedSingletons() {
   unregister<UserViewsRepository>();
   unregister<LibraryScopeService>();
   unregister<BlockedContentGate>();
-  unregister<GameLibraryRegistry>();
   unregister<UpcomingEpisodeService>();
   // Watched state is per user, so the next account must not inherit it.
   userDataSync.reset();
@@ -152,7 +147,7 @@ Future<void> _stopPlaybackForAccessSchedule() async {
       _getIt<ThemeMusicService>().stop();
     }
   } catch (_) {}
-  // A trailer, a photo or a game plays in its own screen, which only leaving
+  // A trailer or a photo plays in its own screen, which only leaving
   // that screen stops. A player is pushed over whichever tab launched it, so
   // the router's uri stays on that tab and only the match list names what is
   // on screen.
@@ -162,11 +157,6 @@ Future<void> _stopPlaybackForAccessSchedule() async {
 }
 
 void registerAppModule() {
-  _getIt.registerLazySingleton(() => RetroArtworkActivityGate());
-  _getIt.registerLazySingletonAsync<RetroArtworkByteCache>(
-    () => openDefaultRetroArtworkDiskCache(),
-    dispose: (cache) => cache.dispose(),
-  );
   _getIt.registerLazySingleton(() => CustomExternalListsService());
   _getIt.registerLazySingleton(
     () => BackgroundService(),
@@ -347,7 +337,6 @@ void _registerUserScopedSingletons() {
   _getIt.registerLazySingleton(
     () => BlockedContentGate(_getIt(), _getIt<UserPreferences>()),
   );
-  _getIt.registerLazySingleton(() => GameLibraryRegistry());
   _getIt.registerLazySingleton(() => SearchRepository(_getIt()));
   _getIt.registerLazySingleton(() => ItemMutationRepository(_getIt()));
   _getIt.registerLazySingleton(

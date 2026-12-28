@@ -825,7 +825,6 @@ class UserPreferences extends ChangeNotifier {
     'pref_kids_mode',
     'pref_kids_mode_show_ids',
     'pref_kids_mode_movie_ids',
-    'pref_kids_mode_game_ids',
     'pref_kids_mode_grown_ups',
     // The other half of parental controls, kept beside Kids Mode because the
     // two get set together and have the same reason to be scoped.
@@ -1295,25 +1294,6 @@ class UserPreferences extends ChangeNotifier {
   }
 
   Future<void> flushPendingWrites() => _store.flushPendingWrites();
-
-  static const String _gameGridCellAspectPrefix = 'game_grid_cell_aspect:';
-
-  /// Last retro grid cell shape for a `libraryId/systemId` scope.
-  double? gameGridCellAspect(String scope) =>
-      _store.getDouble('$_gameGridCellAspectPrefix$scope');
-
-  Future<void> setGameGridCellAspect(String scope, double aspectRatio) =>
-      _store.setDouble('$_gameGridCellAspectPrefix$scope', aspectRatio);
-
-  static const String _touchPadTypePrefix = 'touch_pad_type:';
-
-  /// The on-screen pad's libretro controller type for a core, null for the
-  /// core's default pad. Per device, like the pad itself.
-  int? touchPadControllerType(String coreId) =>
-      _store.getInt('$_touchPadTypePrefix$coreId');
-
-  Future<void> setTouchPadControllerType(String coreId, int deviceType) =>
-      _store.setInt('$_touchPadTypePrefix$coreId', deviceType);
 
   bool containsPreferenceKey(String key) => _store.containsKey(key);
 
@@ -1821,28 +1801,6 @@ class UserPreferences extends ChangeNotifier {
     defaultValue: 15000,
   );
 
-  /// Plays retro games through the native libretro backend instead of the
-  /// EmulatorJS WebView, on platforms that have both. Deliberately not synced:
-  /// the right backend is a per-device choice.
-  static final useNativeEmulator = Preference(
-    key: 'pref_use_native_emulator',
-    defaultValue: true,
-  );
-
-  /// How the device is held while a game plays, for both game backends.
-  /// Deliberately not synced: it belongs to the device in hand.
-  static final gamePlaybackOrientation = EnumPreference(
-    key: 'pref_game_playback_orientation',
-    defaultValue: GamePlaybackOrientation.landscape,
-    values: GamePlaybackOrientation.values,
-  );
-
-  /// Enables Android's experimental libretro hardware-rendering path.
-  static final useHardwareRendering = Preference(
-    key: 'pref_use_hardware_rendering',
-    defaultValue: true,
-  );
-
   static final seriesThumbnailsEnabled = Preference(
     key: 'pref_enable_series_thumbnails',
     defaultValue: false,
@@ -2160,8 +2118,7 @@ class UserPreferences extends ChangeNotifier {
     defaultValue: false,
   );
 
-  /// Whether a game controller drives the app UI. Games take the pad for
-  /// themselves either way. Belongs to the device rather than the account,
+  /// Whether a game controller drives the app UI. Belongs to the device rather than the account,
   /// like [useExternalPlayer], so it's neither synced nor stored per server.
   ///
   /// On by default on Apple TV. Off there routes controller input to the
@@ -2262,13 +2219,6 @@ class UserPreferences extends ChangeNotifier {
   /// separated item ids. Empty shows every movie the account can see.
   static final kidsModeMovieIds = Preference(
     key: 'pref_kids_mode_movie_ids',
-    defaultValue: '',
-  );
-
-  /// The games a server admin picked for My Games in Kids Mode, as comma
-  /// separated game ids. Empty shows every game the account can open.
-  static final kidsModeGameIds = Preference(
-    key: 'pref_kids_mode_game_ids',
     defaultValue: '',
   );
 

@@ -14,7 +14,7 @@ import '../../data/services/pin_guard.dart';
 import '../../data/services/server_pin_service.dart';
 import '../../l10n/app_localizations.dart';
 import '../../preference/user_preferences.dart';
-import '../../util/game_library.dart';
+import '../../util/library_route.dart';
 import '../../util/pin_code_util.dart';
 import '../screens/auth/silo_profile_unlock.dart';
 import '../screens/settings/settings_side_panel.dart';
@@ -241,7 +241,6 @@ Future<String> _libraryRoute(String id) async {
     final libraries = await getIt<UserViewsRepository>().getUserViews();
     final library = libraries.where((l) => l.id == id).firstOrNull;
     if (library != null) {
-      await getIt<GameLibraryRegistry>().refresh();
       return libraryRoute(
         library.id,
         library.collectionType,

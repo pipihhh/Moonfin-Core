@@ -12,7 +12,6 @@ import '../../data/models/aggregated_item.dart';
 import '../../data/services/connectivity_service.dart';
 import '../../data/services/plugin_sync_service.dart';
 import '../../data/services/remote_search_session.dart';
-import '../../data/services/retro_artwork/retro_artwork_activity_gate.dart';
 import '../../di/injection.dart';
 import '../../di/providers.dart';
 import '../../playback/apple_player_ui.dart';
@@ -21,7 +20,6 @@ import '../../preference/user_preferences.dart';
 import '../../preference/preference_constants.dart';
 import '../../preview/preview_mode.dart';
 import '../../preview/preview_scenes.dart';
-import '../../util/game_cores.dart';
 import '../../util/platform_detection.dart';
 import '../screens/admin/admin_nav.dart';
 import '../screens/admin/admin_routes.dart';
@@ -53,12 +51,6 @@ import '../widgets/music/music_navigation.dart';
 import '../../data/models/tmdb_item_ref.dart';
 import '../screens/detail/item_detail_screen.dart';
 import '../screens/detail/layout/detail_layout.dart';
-import '../screens/games/game_library_screen.dart';
-import '../screens/games/game_system_screen.dart';
-import '../screens/games/game_detail_screen.dart';
-import '../screens/games/romm_account_screen.dart';
-import '../screens/playback/game_emulator_screen.dart';
-import '../screens/playback/native_game_player_screen.dart';
 import '../screens/detail/item_list_screen.dart';
 import '../screens/home/home_screen.dart';
 import '../screens/home/kids_home_screen.dart';
@@ -128,8 +120,7 @@ bool _adminAvailable() => !PlatformDetection.isTV && adminServerSupported();
 bool _isOfflineBlocked(String path) {
   return path.startsWith('/live-tv') ||
       path.startsWith('/seerr') ||
-      path.startsWith('/admin') ||
-      path.startsWith('/games');
+      path.startsWith('/admin');
 }
 
 bool _shouldRedirectVideoToExternalPlayer(String path) {
@@ -210,7 +201,6 @@ final appRouter = GoRouter(
   initialLocation: Destinations.startup,
   observers: [
     FocusRouteObserver(),
-    RetroArtworkRouteObserver.instance,
     routeLifecycleObserver,
     pageRouteLifecycleObserver,
     PlayerRouteObserver.instance,
@@ -473,10 +463,6 @@ final appRouter = GoRouter(
           const KidsShowsScreen(movies: true, activeRoute: Destinations.home),
     ),
     GoRoute(
-      path: Destinations.kidsGames,
-      builder: (context, state) => const KidsGamesScreen(),
-    ),
-    GoRoute(
       path: Destinations.folderBrowse,
       builder: (context, state) {
         final folderId = state.pathParameters['folderId']!;
@@ -600,85 +586,6 @@ final appRouter = GoRouter(
           },
         ),
       ],
-    ),
-
-    // Games
-    GoRoute(
-      path: Destinations.gameSystem,
-      builder: (context, state) {
-        final libraryId = state.pathParameters['libraryId']!;
-        final systemId = state.pathParameters['systemId']!;
-        return GameSystemScreen(
-          key: ValueKey('game-system-$libraryId-$systemId'),
-          libraryId: libraryId,
-          systemId: systemId,
-          systemName: state.uri.queryParameters['name'],
-        );
-      },
-    ),
-    GoRoute(
-      path: Destinations.gameLibrary,
-      builder: (context, state) {
-        final libraryId = state.pathParameters['libraryId']!;
-        return GameLibraryScreen(
-          key: ValueKey('game-lib-$libraryId'),
-          libraryId: libraryId,
-          title: state.uri.queryParameters['title'],
-        );
-      },
-    ),
-    GoRoute(
-      path: Destinations.gameDetail,
-      builder: (context, state) {
-        final libraryId = state.pathParameters['libraryId']!;
-        final gameId = state.pathParameters['gameId']!;
-        return GameDetailScreen(
-          key: ValueKey('game-$gameId'),
-          libraryId: libraryId,
-          gameId: gameId,
-        );
-      },
-    ),
-    GoRoute(
-      path: Destinations.rommAccount,
-      builder: (context, state) => const RommAccountScreen(),
-    ),
-    GoRoute(
-      path: Destinations.gamePlayer,
-      pageBuilder: (context, state) {
-        final libraryId = state.pathParameters['libraryId']!;
-        final gameId = state.pathParameters['gameId']!;
-        final core = state.uri.queryParameters['core'] ?? 'nes';
-        final startFresh = state.uri.queryParameters['fresh'] == '1';
-        final forceEmulatorJs =
-            state.uri.queryParameters['backend'] == 'emulatorjs';
-        final hardwareRenderingEnabled = state.uri.queryParameters['hw'] != '0';
-        return _opaqueFullScreenPage<void>(
-          state: state,
-          // Native libretro or the EmulatorJS WebView: forced where only one
-          // backend works (tvOS and Linux native), the user's choice elsewhere,
-          // and per game where native can't play the system but the WebView can
-          // (a PSP or N64 title on the bundled Apple targets).
-          child: !forceEmulatorJs && usesNativeGameBackendFor(core)
-              ? NativeGamePlayerScreen(
-                  libraryId: libraryId,
-                  gameId: gameId,
-                  core: core,
-                  gameName: state.uri.queryParameters['name'],
-                  startFresh: startFresh,
-                  hardwareRenderingEnabled: hardwareRenderingEnabled,
-                )
-              : GameEmulatorScreen(
-                  libraryId: libraryId,
-                  gameId: gameId,
-                  core: core,
-                  romFileName: state.uri.queryParameters['romFile'],
-                  biosId: state.uri.queryParameters['bios'],
-                  gameName: state.uri.queryParameters['name'],
-                  startFresh: startFresh,
-                ),
-        );
-      },
     ),
 
     // Live TV
@@ -951,82 +858,3 @@ class PlayerRouteObserver extends NavigatorObserver {
   }
 }
 
-/// Drives the one global artwork coverage blocker from the effective top route.
-/// Hidden game screens never clear the blocker themselves, so popping or
-/// disposing a lower screen cannot reopen artwork work under gameplay/dialogs.
-class RetroArtworkRouteObserver extends NavigatorObserver {
-  RetroArtworkRouteObserver({RetroArtworkActivityGate? activityGate})
-    : _activityGate = activityGate;
-
-  static final instance = RetroArtworkRouteObserver();
-
-  final RetroArtworkActivityGate? _activityGate;
-  final List<Route<dynamic>> _routes = <Route<dynamic>>[];
-
-  RetroArtworkActivityGate? get _gate {
-    if (_activityGate != null) return _activityGate;
-    if (!GetIt.instance.isRegistered<RetroArtworkActivityGate>()) return null;
-    return GetIt.instance<RetroArtworkActivityGate>();
-  }
-
-  bool _isArtworkRoute(Route<dynamic>? route) {
-    final name = route?.settings.name;
-    return name != null &&
-        (name.startsWith('/games/') || name.startsWith('/game/'));
-  }
-
-  /// Non-opaque routes (dialogs, popups, bottom sheets -- e.g. the "Choose
-  /// player" picker) sit on top of the screen beneath without hiding it, so
-  /// they must not flip coverage themselves. Only an opaque route (a real
-  /// page navigation, including into gameplay) actually covers the artwork
-  /// screen.
-  bool _isOpaque(Route<dynamic> route) =>
-      route is! ModalRoute<dynamic> || route.opaque;
-
-  void _sync() {
-    Route<dynamic>? topmostOpaque;
-    for (final route in _routes.reversed) {
-      if (_isOpaque(route)) {
-        topmostOpaque = route;
-        break;
-      }
-    }
-    _gate?.setRouteCovered(
-      topmostOpaque == null || !_isArtworkRoute(topmostOpaque),
-      owner: this,
-    );
-  }
-
-  @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    _routes.add(route);
-    _sync();
-  }
-
-  @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    _routes.remove(route);
-    _sync();
-  }
-
-  @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    _routes.remove(route);
-    _sync();
-  }
-
-  @override
-  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    final oldIndex = oldRoute == null ? -1 : _routes.indexOf(oldRoute);
-    if (oldIndex >= 0) {
-      if (newRoute == null) {
-        _routes.removeAt(oldIndex);
-      } else {
-        _routes[oldIndex] = newRoute;
-      }
-    } else if (newRoute != null) {
-      _routes.add(newRoute);
-    }
-    _sync();
-  }
-}

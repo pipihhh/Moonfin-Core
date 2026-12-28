@@ -63,7 +63,6 @@ import 'util/fullscreen_helper.dart';
 import 'util/window_geometry.dart';
 import 'util/http_overrides_stub.dart'
     if (dart.library.io) 'util/http_overrides_io.dart';
-import 'util/game_core_licenses.dart';
 import 'util/device_performance.dart';
 import 'ui/navigation/app_router.dart';
 import 'ui/screensaver/screensaver_controller.dart';
@@ -742,7 +741,6 @@ Future<void> _retryAudioCapsOffLaunchPath() =>
 void _sweepImageCache(UserPreferences prefs, {bool throttle = false}) {
   final mb = prefs.get(UserPreferences.imageCacheLimitMb);
   unawaited(enforceImageCacheBudget(mb * 1024 * 1024, throttle: throttle));
-  unawaited(enforceGameArtworkCacheBudget(throttle: throttle));
 }
 
 /// Runs an auto-download check when the app comes back to the foreground;
@@ -892,7 +890,6 @@ void main() async {
   // past the first frame internally.
   await LiquidGlassWidgets.initialize();
 
-  registerGameCoreLicenses();
   registerEpubJsLicenses();
 
   if (!PlatformDetection.isWeb && PlatformDetection.isWindows) {
@@ -902,11 +899,6 @@ void main() async {
       gWebViewEnvironment = await WebViewEnvironment.create(
         settings: WebViewEnvironmentSettings(
           userDataFolder: customPath,
-          // mediaPlaybackRequiresUserGesture doesn't lift WebView2's audio
-          // block, so N64 in EmulatorJS sits on a black screen until a click,
-          // which a controller never sends.
-          additionalBrowserArguments:
-              '--autoplay-policy=no-user-gesture-required',
         ),
       );
     } catch (_) {}

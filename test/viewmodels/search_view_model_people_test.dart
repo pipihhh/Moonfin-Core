@@ -19,7 +19,6 @@ class _MockItemsApi extends Mock implements ItemsApi {}
 
 class _MockSeerr extends Mock implements SeerrRepository {}
 
-class _MockGamesApi extends Mock implements GamesApi {}
 
 void main() {
   late _MockClient client;
@@ -33,7 +32,6 @@ void main() {
     client = _MockClient();
     itemsApi = _MockItemsApi();
     when(() => client.itemsApi).thenReturn(itemsApi);
-    when(() => client.gamesApi).thenReturn(null);
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
   });
 
@@ -321,43 +319,6 @@ void main() {
 
       expect(vm.seerrPending, isFalse);
       expect(vm.seerrResults, isEmpty);
-      vm.dispose();
-    });
-  });
-
-  test('slow games fill in after the library results are up', () {
-    fakeAsync((async) {
-      itemsFor('zelda', [('m1', 'Movie')]);
-      peopleFor('zelda').complete(person('p1'));
-      final gamesApi = _MockGamesApi();
-      final libraries = Completer<List<GameLibrary>>();
-      when(() => client.gamesApi).thenReturn(gamesApi);
-      when(() => gamesApi.getLibraries()).thenAnswer((_) => libraries.future);
-      when(() => gamesApi.getGames('g')).thenAnswer(
-        (_) async => const [
-          GameSummary(
-            id: 'z1',
-            title: 'Zelda',
-            system: 'nes',
-            core: 'fceumm',
-            fileName: 'zelda.nes',
-          ),
-        ],
-      );
-      final vm = SearchViewModel(SearchRepository(client), client);
-
-      vm.searchImmediate('zelda');
-      async.elapse(const Duration(seconds: 1));
-
-      expect(vm.state, SearchState.ready);
-      expect(groupTypes(vm), ['Movie', 'Person']);
-      expect(vm.gamesPending, isTrue);
-
-      libraries.complete(const [GameLibrary(id: 'g', name: 'Games')]);
-      async.flushMicrotasks();
-
-      expect(vm.gamesPending, isFalse);
-      expect(vm.gameResults.single.game.id, 'z1');
       vm.dispose();
     });
   });

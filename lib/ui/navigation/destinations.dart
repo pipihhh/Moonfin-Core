@@ -93,7 +93,6 @@ class Destinations {
 
   static const kidsShows = '/kids/shows';
   static const kidsMovies = '/kids/movies';
-  static const kidsGames = '/kids/games';
 
   static const folderBrowse = '/folder/:folderId';
   static const collectionBrowse = '/collection/:collectionId';
@@ -107,13 +106,6 @@ class Destinations {
 
   // Item details
   static const itemDetail = '/item/:itemId';
-
-  // Games
-  static const gameLibrary = '/games/:libraryId';
-  static const gameSystem = '/games/:libraryId/system/:systemId';
-  static const gameDetail = '/game/:libraryId/:gameId';
-  static const gamePlayer = '/game-player/:libraryId/:gameId';
-  static const rommAccount = '/romm-account';
 
   // Live TV
   static const liveTv = '/live-tv';
@@ -245,53 +237,6 @@ class Destinations {
   }
 
   static String itemListOf(String itemId) => '/item/$itemId/list';
-
-  // Games
-  static String gamesLibrary(String libraryId) =>
-      '/games/${Uri.encodeComponent(libraryId)}';
-  static String gameSystemOf(
-    String libraryId,
-    String systemId, {
-    String? systemName,
-  }) {
-    final base =
-        '/games/${Uri.encodeComponent(libraryId)}/system/${Uri.encodeComponent(systemId)}';
-    final params = <String>[
-      if (systemName != null && systemName.isNotEmpty)
-        'name=${Uri.encodeQueryComponent(systemName)}',
-    ];
-    return params.isEmpty ? base : '$base?${params.join('&')}';
-  }
-
-  static String gameDetailOf(String libraryId, String gameId) =>
-      '/game/${Uri.encodeComponent(libraryId)}/${Uri.encodeComponent(gameId)}';
-  static String gamePlayerOf(
-    String libraryId,
-    String gameId, {
-    required String core,
-    String? romFileName,
-    String? biosId,
-    String? name,
-    bool startFresh = false,
-    bool forceEmulatorJs = false,
-    bool hardwareRenderingEnabled = true,
-  }) {
-    final base =
-        '/game-player/${Uri.encodeComponent(libraryId)}/${Uri.encodeComponent(gameId)}';
-    final params = <String>[
-      'core=${Uri.encodeQueryComponent(core)}',
-      if (romFileName != null && romFileName.isNotEmpty)
-        'romFile=${Uri.encodeQueryComponent(romFileName)}',
-      if (biosId != null && biosId.isNotEmpty)
-        'bios=${Uri.encodeQueryComponent(biosId)}',
-      if (name != null && name.isNotEmpty)
-        'name=${Uri.encodeQueryComponent(name)}',
-      if (startFresh) 'fresh=1',
-      if (forceEmulatorJs) 'backend=emulatorjs',
-      if (!hardwareRenderingEnabled) 'hw=0',
-    ];
-    return '$base?${params.join('&')}';
-  }
 
   static String genre(
     String genreName, {
@@ -450,23 +395,21 @@ class Destinations {
   static String adminGroupPath(String groupId) => '/admin/group/$groupId';
 
   /// Whether [path] is one of the full-screen player routes: video, audio,
-  /// the reader and its overlays, live TV, or a game.
+  /// the reader and its overlays, or live TV.
   static bool isPlayerRoute(String path) =>
       path.startsWith('/player/') ||
-      path == liveTvPlayer ||
-      path.startsWith('/game-player/');
+      path == liveTvPlayer;
 
-  /// The video player turns Escape into leaving fullscreen and the game player
-  /// turns it into its own overlay, so both need the global handlers to stand
-  /// aside. Every other playback screen relies on being popped from there, so
+  /// The video player turns Escape into leaving fullscreen, so it needs the
+  /// global handlers to stand aside. Every other playback screen relies on being popped from there, so
   /// treating the whole group alike leaves Escape doing nothing in a book, a
   /// photo or a trailer.
   static bool routeReadsBackKey(String path) =>
-      path == videoPlayer || path.startsWith('/game-player/');
+      path == videoPlayer;
 
   /// The player routes that play through the shared playback manager, so
-  /// opening one replaces whatever it was playing. The trailer, photo, book
-  /// and game screens bring their own players.
+  /// opening one replaces whatever it was playing. The trailer, photo
+  /// and book screens bring their own players.
   static bool playsThroughPlaybackManager(String path) =>
       path == videoPlayer ||
       path == audioPlayer ||

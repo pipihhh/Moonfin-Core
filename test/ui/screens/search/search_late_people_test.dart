@@ -24,7 +24,6 @@ import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/screens/search/search_screen.dart';
 import 'package:moonfin/ui/widgets/navigation_layout.dart';
-import 'package:moonfin/util/game_library.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:playback_core/playback_core.dart';
 import 'package:server_core/server_core.dart';
@@ -102,11 +101,6 @@ class _FakeSessionRepository extends Fake implements SessionRepository {
   String? get activeUserId => null;
 }
 
-class _FakeGameLibraryRegistry extends Fake implements GameLibraryRegistry {
-  @override
-  Future<void> refresh() async {}
-}
-
 class _FakePlaybackManager extends Fake implements PlaybackManager {
   @override
   final PlayerState state = PlayerState();
@@ -164,7 +158,6 @@ void main() {
     final client = _MockClient();
     when(() => client.itemsApi).thenReturn(itemsApi);
     when(() => client.imageApi).thenReturn(_MockImageApi());
-    when(() => client.gamesApi).thenReturn(null);
     when(() => client.baseUrl).thenReturn('http://jf');
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
 
@@ -177,7 +170,6 @@ void main() {
     getIt.registerSingleton<SeerrPreferences>(
       SeerrPreferences(store, _FakeSessionRepository()),
     );
-    getIt.registerSingleton<GameLibraryRegistry>(_FakeGameLibraryRegistry());
     getIt.registerSingleton<PlaybackManager>(_FakePlaybackManager());
     getIt.registerSingleton<MediaServerClientFactory>(_FakeClientFactory());
     getIt.registerSingleton<ServerMessagesService>(_FakeServerMessages());

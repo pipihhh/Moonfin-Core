@@ -15,7 +15,6 @@ import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/widgets/navigation_layout.dart';
 import 'package:moonfin/ui/widgets/top_toolbar.dart';
-import 'package:moonfin/util/game_library.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:playback_core/playback_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -123,7 +122,6 @@ void main() {
       SeerrPreferences(store, _FakeSessionRepository()),
     );
     getIt.registerSingleton<PlaybackManager>(_FakePlaybackManager());
-    getIt.registerSingleton<GameLibraryRegistry>(GameLibraryRegistry());
   });
 
   tearDown(() async {

@@ -101,11 +101,6 @@ class PlatformDetection {
       _interfaceLayout = value;
   static bool get canOverrideInterfaceLayout => isAndroid || isDesktop;
 
-  /// Games play via EmulatorJS in a WebView everywhere except tvOS, which has
-  /// no WebKit and uses the native libretro bridge instead. Per-system support
-  /// on tvOS is gated by the bundled-core map in util/game_cores.dart.
-  static bool get gamesPlaybackSupported => true;
-
   static final Set<String> _displayHdrTypes = <String>{};
   static final Map<String, dynamic> _mediaCodecCapabilities =
       <String, dynamic>{};

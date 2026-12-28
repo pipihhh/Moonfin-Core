@@ -10,7 +10,6 @@ import 'package:moonfin/data/models/aggregated_library.dart';
 import 'package:moonfin/data/repositories/user_views_repository.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/deep_link_navigator.dart';
-import 'package:moonfin/util/game_library.dart';
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,10 +31,10 @@ const _movies = AggregatedLibrary(
   collectionType: 'movies',
   serverId: 's1',
 );
-const _games = AggregatedLibrary(
-  id: 'games1',
-  name: 'Games',
-  collectionType: 'mixed',
+const _music = AggregatedLibrary(
+  id: 'music1',
+  name: 'Music',
+  collectionType: 'music',
   serverId: 's1',
 );
 
@@ -51,7 +50,7 @@ void main() {
         '/item/1',
         '/watch-party',
         '/library/:id',
-        '/games/:id',
+        '/music/:id',
       ])
         GoRoute(
           path: path,
@@ -121,11 +120,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = PreferenceStore();
       await store.init();
-      GetIt.instance
-        ..registerSingleton<UserPreferences>(UserPreferences(store))
-        ..registerSingleton<GameLibraryRegistry>(
-          GameLibraryRegistry()..seed([_games.id]),
-        );
+      GetIt.instance.registerSingleton<UserPreferences>(UserPreferences(store));
     });
 
     tearDown(GetIt.instance.reset);
@@ -138,7 +133,7 @@ void main() {
     testWidgets('open the screen the library\'s nav entry opens', (
       tester,
     ) async {
-      registerViews().views.complete([_movies, _games]);
+      registerViews().views.complete([_movies, _music]);
       final router = buildRouter();
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
 
@@ -146,9 +141,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('/library/movies1'), findsOneWidget);
 
-      unawaited(openLinkedRoute(router, '/library/games1'));
+      unawaited(openLinkedRoute(router, '/library/music1'));
       await tester.pumpAndSettle();
-      expect(find.text('/games/games1'), findsOneWidget);
+      expect(find.text('/music/music1'), findsOneWidget);
     });
 
     testWidgets('an id that isn\'t a library opens Home', (tester) async {
