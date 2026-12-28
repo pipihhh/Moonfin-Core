@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
+import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:moonfin/auth/models/server.dart';
 import 'package:moonfin/auth/models/user.dart';
 import 'package:moonfin/auth/repositories/server_repository.dart';
@@ -11,12 +13,23 @@ import 'package:moonfin/auth/repositories/user_repository.dart';
 import 'package:moonfin/auth/store/authentication_preferences.dart';
 import 'package:moonfin/auth/store/authentication_store.dart';
 import 'package:moonfin/auth/store/credential_store.dart';
+import 'package:moonfin/data/database/offline_database.dart';
+import 'package:moonfin/data/offline/offline_catalog.dart';
+import 'package:moonfin/data/repositories/offline_repository.dart';
+import 'package:moonfin/data/services/download_notification_service.dart';
 import 'package:moonfin/data/services/media_server_client_factory.dart';
+import 'package:moonfin/data/services/pending_rating_store.dart';
 import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/data/services/socket_handler.dart';
+import 'package:moonfin/data/services/storage_path_service.dart';
+import 'package:moonfin/playback/offline_stream_resolver.dart';
+import 'package:moonfin/playback/server_transcode_capabilities.dart';
 import 'package:moonfin/preference/preference_constants.dart';
+import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/util/platform_detection.dart';
 import 'package:playback_core/playback_core.dart';
 import 'package:server_core/server_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // A dead token at startup used to fan out into a parallel burst of 401s,
 // which is enough to trip a fail2ban jail before the app noticed. This pins
@@ -95,6 +108,9 @@ class _PingSystemApi extends Fake implements SystemApi {
   }
 }
 
+/// Held by the offline wrapper, never called here.
+class _UnusedImageApi extends Fake implements ImageApi {}
+
 class _TestClient extends Fake implements MediaServerClient {
   _TestClient({this.type = ServerType.jellyfin}) {
     usersApiFake.readClientToken = () => accessToken;
@@ -123,6 +139,9 @@ class _TestClient extends Fake implements MediaServerClient {
 
   @override
   SystemApi get systemApi => systemApiFake;
+
+  @override
+  ImageApi get imageApi => _UnusedImageApi();
 }
 
 class _TestClientFactory extends Fake implements MediaServerClientFactory {
@@ -323,6 +342,40 @@ class _RecordingManager extends PlaybackManager {
 
   @override
   Future<void> stop({bool userInitiated = true}) async => stops++;
+}
+
+class _UnusedDownloadNotifications extends Fake
+    implements DownloadNotificationService {}
+
+/// What a switch that succeeds reaches for through GetIt.
+Future<void> _registerSwitchServices() async {
+  final getIt = GetIt.instance;
+  SharedPreferences.setMockInitialValues({});
+  final store = PreferenceStore();
+  await store.init();
+  final db = OfflineDatabase(NativeDatabase.memory());
+  final offline = OfflineRepository(db);
+  final manager = PlaybackManager();
+  addTearDown(() async {
+    manager.dispose();
+    await getIt.reset();
+    await db.close();
+  });
+  // A TV has no auto-download service to stand up.
+  PlatformDetection.setTvMode(true);
+  addTearDown(() => PlatformDetection.setTvMode(false));
+  getIt
+    ..registerSingleton<OfflineRepository>(offline)
+    ..registerSingleton<OfflineCatalog>(OfflineCatalog(offline))
+    ..registerSingleton(StoragePathService())
+    ..registerSingleton(PendingRatingStore(store))
+    ..registerSingleton(UserPreferences(store))
+    ..registerSingleton(ServerTranscodeCapabilities())
+    ..registerSingleton(OfflineStreamResolver(offline))
+    ..registerSingleton<PlaybackManager>(manager)
+    ..registerSingleton<DownloadNotificationService>(
+      _UnusedDownloadNotifications(),
+    );
 }
 
 void main() {
@@ -558,6 +611,8 @@ void main() {
         'user-1',
         const StoredCredentials(username: 'alice', password: 's3cr3t'),
       );
+      // Unlike the other tests, this switch runs to the end.
+      await _registerSwitchServices();
       final authStore = _TestAuthStore(user);
       final repo = SessionRepository(
         authStore,
