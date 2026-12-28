@@ -6,9 +6,11 @@ void main() {
   final hint = find.textContaining('Group name', findRichText: true);
 
   Future<CustomTVTextFieldState> pumpField(
-    WidgetTester tester,
-    KeyboardStyle style,
-  ) async {
+    WidgetTester tester, {
+    required bool system,
+  }) async {
+    CustomTVTextField.usesSystemKeyboard = () => system;
+    addTearDown(() => CustomTVTextField.usesSystemKeyboard = () => false);
     final key = GlobalKey<CustomTVTextFieldState>();
     await tester.pumpWidget(
       MaterialApp(
@@ -18,7 +20,6 @@ void main() {
             controller: TextEditingController(),
             hint: 'Group name',
             isFocused: true,
-            keyboardStyle: style,
             // Taller than the cursor, as real fonts are, so losing the
             // hint's line would show up as a shorter field.
             hintStyle: const TextStyle(fontSize: 16, height: 1.5),
@@ -39,19 +40,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
   }
 
-  for (final style in [KeyboardStyle.docked, KeyboardStyle.native]) {
-    testWidgets('${style.name}: a focused field still shows its hint', (
+  for (final system in [false, true]) {
+    final name = system ? 'system keyboard' : 'own keyboard';
+
+    testWidgets('$name: a focused field still shows its hint', (
       tester,
     ) async {
-      await pumpField(tester, style);
+      await pumpField(tester, system: system);
 
       expect(hint, findsOneWidget);
     });
 
-    testWidgets('${style.name}: opening the keyboard leaves only the cursor', (
+    testWidgets('$name: opening the keyboard leaves only the cursor', (
       tester,
     ) async {
-      final field = await pumpField(tester, style);
+      final field = await pumpField(tester, system: system);
       final height = tester.getSize(find.byType(CustomTVTextField)).height;
 
       await openKeyboard(tester, field);
@@ -64,10 +67,10 @@ void main() {
       );
     });
 
-    testWidgets('${style.name}: closing the keyboard brings the hint back', (
+    testWidgets('$name: closing the keyboard brings the hint back', (
       tester,
     ) async {
-      final field = await pumpField(tester, style);
+      final field = await pumpField(tester, system: system);
       await openKeyboard(tester, field);
 
       field.closeKeyboard();

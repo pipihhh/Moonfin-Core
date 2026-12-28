@@ -1,9 +1,7 @@
 import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 import 'package:flutter/material.dart';
-import 'package:get_it/get_it.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 
-import '../../../preference/user_preferences.dart';
 import '../../../util/focus/dpad_keys.dart';
 import '../../../util/platform_detection.dart';
 
@@ -76,9 +74,6 @@ class SiloSecretField extends StatelessWidget {
             isFocused: focusNode.hasFocus,
             inputPurpose: InputPurpose.password,
             textFieldType: TextFieldType.password,
-            keyboardStyle: GetIt.instance<UserPreferences>().get(
-              UserPreferences.keyboardStyle,
-            ),
             hint: label,
             filled: true,
             fillColor: fillColor,

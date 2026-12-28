@@ -1,3 +1,4 @@
+import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -108,17 +109,61 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.enterText(find.byType(TextField), 'lighthouse');
-    await tester.testTextInput.receiveAction(TextInputAction.search);
+    // OK on the field opens the TV keyboard, whose Search key sends.
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('a'));
+    await tester.tap(find.byIcon(Icons.search_rounded));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
+    expect(field.text, 'a');
+    expect(find.byType(CustomKeyboard), findsNothing);
 
     // OK on the remote steps to the next match.
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pump();
     expect(current, 1);
     expect(find.text('2/6'), findsOneWidget);
+  });
+
+  testWidgets('on TV the search is reported as typed and Back keeps the bar', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    final field = TextEditingController();
+    addTearDown(field.dispose);
+    final changes = <String>[];
+    final sent = <String>[];
+    var closed = 0;
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          body: ReaderSearchBar(
+            controller: field,
+            colors: _colors,
+            accent: Colors.blue,
+            onChanged: changes.add,
+            onSubmitted: sent.add,
+            onClose: () => closed++,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('a'));
+    await tester.tap(find.text('b'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(changes, ['a', 'ab']);
+    expect(sent, isEmpty);
+    expect(closed, 0);
+    expect(find.byType(CustomKeyboard), findsNothing);
+    expect(find.byType(ReaderSearchBar), findsOneWidget);
   });
 
   /// Opens the contents panel on TV with [current] marked as being read and

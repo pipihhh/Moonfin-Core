@@ -733,7 +733,6 @@ class _SeerrLoginCard extends StatefulWidget {
 }
 
 class _SeerrLoginCardState extends State<_SeerrLoginCard> {
-  final _userPreferences = GetIt.instance<UserPreferences>();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _usernameFocus = FocusNode(debugLabel: 'seerr_username');
@@ -1136,11 +1135,14 @@ class _SeerrLoginCardState extends State<_SeerrLoginCard> {
                 TextFieldType.phone => InputPurpose.numeric,
                 TextFieldType.password => InputPurpose.password,
                 TextFieldType.username => InputPurpose.username,
+                // The sign-in card's name field, which holds an email for a
+                // local account.
+                TextFieldType.other =>
+                  keyboardType == TextInputType.emailAddress
+                      ? InputPurpose.email
+                      : InputPurpose.username,
                 _ => InputPurpose.text,
               },
-              keyboardStyle: _userPreferences.get(
-                UserPreferences.keyboardStyle,
-              ),
               hint: label,
               textFieldType: tvType,
               keyboardType: KeyboardType.alphabetic,

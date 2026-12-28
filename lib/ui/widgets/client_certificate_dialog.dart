@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -11,6 +10,7 @@ import '../../auth/store/client_certificate_store.dart';
 import '../../data/services/certificate_upload_server.dart';
 import '../../data/services/client_certificate_service.dart';
 import '../../l10n/app_localizations.dart';
+import '../../util/lan_address.dart';
 import '../../util/pkcs12_decoder.dart';
 import '../../util/platform_detection.dart';
 import 'adaptive/adaptive_dialog.dart';
@@ -96,15 +96,7 @@ class _ClientCertificateDialogState extends State<_ClientCertificateDialog> {
     });
     try {
       await upload.start();
-      final interfaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-      );
-      final urls = [
-        for (final interface in interfaces)
-          for (final address in interface.addresses)
-            if (_isPrivate(address.rawAddress))
-              'http://${address.address}:${upload.port}${upload.path}',
-      ];
+      final urls = await lanUrls(upload.port!, upload.path);
       if (urls.isEmpty || !mounted) throw StateError('no LAN address');
       setState(() {
         _upload = upload;
@@ -128,11 +120,6 @@ class _ClientCertificateDialogState extends State<_ClientCertificateDialog> {
     _upload?.close();
     setState(() => _upload = null);
   }
-
-  static bool _isPrivate(List<int> ip) =>
-      ip[0] == 10 ||
-      (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) ||
-      (ip[0] == 192 && ip[1] == 168);
 
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context);

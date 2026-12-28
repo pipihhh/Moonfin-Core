@@ -173,7 +173,6 @@ void main() {
     'imdbRowsSortBy',
     'imdbRowsSortOrder',
     'interfaceStyle',
-    'keyboardStyle',
     'kidsModeMovieIds',
     'kidsModeShowIds',
     'languageOverride',

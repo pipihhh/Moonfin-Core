@@ -556,21 +556,6 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
       subtitle: l10n.settingsDateFormatDescription,
       keywords: ['date format', 'calendar date'],
     ),
-    if (PlatformDetection.isTV)
-      general.leaf(
-        'pref_keyboard_style',
-        l10n.keyboardStyle,
-        subtitle: l10n.keyboardStyleDescription,
-        keywords: [
-          'keyboard',
-          'input',
-          'native',
-          'system',
-          'classic',
-          'glass',
-          'docked',
-        ],
-      ),
     if (PlatformDetection.isAppleTV)
       general.leaf(
         'pref_siri_remote_swipe_sensitivity',

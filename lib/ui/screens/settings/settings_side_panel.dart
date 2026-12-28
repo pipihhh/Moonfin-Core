@@ -102,6 +102,7 @@ import '../../widgets/navigation_layout.dart';
 import '../../widgets/nav_styles/nav_style_labels.dart';
 import '../../widgets/downloads_nav_slot.dart';
 import '../../widgets/support_dialog.dart';
+import '../../widgets/tv_text_field.dart';
 import '../../widgets/focus/request_initial_focus.dart';
 import '../home/home_row_look.dart';
 import '../home/home_view_model.dart';
@@ -184,6 +185,19 @@ Widget playerSettingsScreenForTesting() => const _VideoPlaybackScreen();
 @visibleForTesting
 Widget detailsScreenSettingsScreenForTesting() =>
     const _DetailsScreenSettingsScreen();
+
+@visibleForTesting
+Widget clientCertificatesScreenForTesting() =>
+    const _ClientCertificatesScreen();
+
+@visibleForTesting
+Widget editableStringTileForTesting(Preference<String> preference) =>
+    _EditableStringPreferenceTile(
+      preference: preference,
+      title: preference.key,
+      icon: Icons.dns_outlined,
+      hintText: '',
+    );
 
 bool get _showThemeEditorEntry =>
     PlatformDetection.isWeb && webRuntimeConfig.pluginMode;

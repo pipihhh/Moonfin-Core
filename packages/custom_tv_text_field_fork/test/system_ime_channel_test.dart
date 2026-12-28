@@ -16,7 +16,9 @@ void main() {
   setUp(() {
     nativeCalls = [];
     flutterTextInputCalls = [];
+    CustomTVTextField.usesSystemKeyboard = () => true;
   });
+  tearDown(() => CustomTVTextField.usesSystemKeyboard = () => false);
 
   void recordChannels(WidgetTester tester) {
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -42,7 +44,6 @@ void main() {
           body: CustomTVTextField(
             key: key,
             controller: TextEditingController(),
-            keyboardStyle: KeyboardStyle.native,
           ),
         ),
       ),

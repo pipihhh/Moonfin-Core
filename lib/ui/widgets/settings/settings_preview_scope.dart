@@ -263,7 +263,6 @@ class SettingsPreviewController extends ChangeNotifier {
     'trickplay_vertical_position_percent': SettingsPreviewScene.player,
     'trickplay_follow_scrub_position': SettingsPreviewScene.player,
     'trickplay_pause_while_scrubbing': SettingsPreviewScene.player,
-    'pref_keyboard_style': SettingsPreviewScene.search,
     'pref_calendar_style': SettingsPreviewScene.calendar,
     'pref_calendar_week_start': SettingsPreviewScene.calendar,
     'pref_calendar_scope': SettingsPreviewScene.calendar,

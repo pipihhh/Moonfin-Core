@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 
+import 'keyboard_input.dart';
+
 enum KeyboardType { alphabetic, numeric }
 
 enum InputPurpose { text, search, url, email, username, password, numeric }
@@ -13,13 +15,8 @@ enum InputPurpose { text, search, url, email, username, password, numeric }
 /// German speakers get the rows their muscle memory expects.
 enum KeyboardLayoutVariant { qwerty, azerty, qwertz }
 
-/// How text entry looks. [native] hands entry to the platform's own keyboard,
-/// the rest draw the in-app keyboard. [docked] lays the keys out differently,
-/// [classic] and [glass] share one layout.
-enum KeyboardStyle { native, classic, glass, docked }
-
-/// The few words the glass and docked keyboards draw. The app fills these
-/// from its translations.
+/// The few words the keyboard draws. The app fills these from its
+/// translations.
 class KeyboardStrings {
   final String space;
   final String delete;
@@ -27,10 +24,7 @@ class KeyboardStrings {
   final String done;
   final String holdForAccents;
   final String close;
-  final String nativeStyle;
-  final String classicStyle;
-  final String glassStyle;
-  final String dockedStyle;
+  final String listening;
 
   const KeyboardStrings({
     this.space = 'space',
@@ -39,18 +33,8 @@ class KeyboardStrings {
     this.done = 'Done',
     this.holdForAccents = 'hold for accents',
     this.close = 'close',
-    this.nativeStyle = 'Native',
-    this.classicStyle = 'Classic',
-    this.glassStyle = 'Glass',
-    this.dockedStyle = 'Docked',
+    this.listening = 'Listening…',
   });
-
-  String styleName(KeyboardStyle style) => switch (style) {
-    KeyboardStyle.native => nativeStyle,
-    KeyboardStyle.classic => classicStyle,
-    KeyboardStyle.glass => glassStyle,
-    KeyboardStyle.docked => dockedStyle,
-  };
 }
 
 typedef KeyboardSuggestionBuilder = Future<List<String>> Function(String query);
@@ -70,20 +54,10 @@ class KeyboardController extends ChangeNotifier {
 
   Function(String)? onTextChanged;
   Function(bool shouldPop)? onKeyboardClosed;
-  VoidCallback? onRequestSystemKeyboard;
 
-  KeyboardStyle _style = KeyboardStyle.classic;
-
-  KeyboardStyle get style => _style;
-
-  set style(KeyboardStyle value) {
-    if (value == _style) return;
-    _style = value;
-    notifyListeners();
-  }
-
-  /// Set while a keyboard is open. Closes its accents or style popup and
-  /// reports whether one was open, so Back can close that first.
+  /// Set while a keyboard is open. Closes its phone page, its accents or the
+  /// pinyin being typed and reports whether there was one, so Back can close
+  /// that first.
   bool Function()? dismissPopup;
 
   void _commit() {
@@ -126,6 +100,13 @@ class KeyboardController extends ChangeNotifier {
     _commit();
   }
 
+  /// Swaps the whole text and puts the caret at [cursor].
+  void setTextAt(String value, int cursor) {
+    _text = value;
+    _cursor = cursor.clamp(0, value.length);
+    _commit();
+  }
+
   void backspace() {
     if (_cursor == 0) return;
     final step = _stepBefore(_cursor);
@@ -160,10 +141,6 @@ class KeyboardController extends ChangeNotifier {
     _commit();
   }
 
-  void requestSystemKeyboard() {
-    onRequestSystemKeyboard?.call();
-  }
-
   void show() {
     _isVisible = true;
     notifyListeners();
@@ -179,46 +156,22 @@ class KeyboardController extends ChangeNotifier {
 }
 
 class KeyboardLayouts {
-  /// Shared bottom row: type switch, the two characters worth a dedicated
-  /// key everywhere, space, caret movement, paste, system keyboard, done.
-  static const List<String> _bottomRow = [
-    '123',
-    '@',
-    '.',
-    'SPACE',
-    'CURSORL',
-    'CURSORR',
-    'PASTE',
-    'IME',
-    'DONE',
-  ];
-
   static const List<List<String>> _lowerQwerty = [
     ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
     ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', "'"],
-    ['SHIFT', 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', 'BACKSPACE'],
-    _bottomRow,
+    ['z', 'x', 'c', 'v', 'b', 'n', 'm', ','],
   ];
 
   static const List<List<String>> _lowerAzerty = [
     ['a', 'z', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
     ['q', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'm'],
-    ['SHIFT', 'w', 'x', 'c', 'v', 'b', 'n', "'", ',', 'BACKSPACE'],
-    _bottomRow,
+    ['w', 'x', 'c', 'v', 'b', 'n', "'", ','],
   ];
 
   static const List<List<String>> _lowerQwertz = [
     ['q', 'w', 'e', 'r', 't', 'z', 'u', 'i', 'o', 'p'],
     ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', "'"],
-    ['SHIFT', 'y', 'x', 'c', 'v', 'b', 'n', 'm', ',', 'BACKSPACE'],
-    _bottomRow,
-  ];
-
-  static const List<List<String>> numeric = [
-    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
-    ['!', '@', '#', r'$', '%', '^', '&', '*', '(', ')'],
-    ['-', '_', '=', '+', ';', ':', "'", '?', '/', 'BACKSPACE'],
-    ['ABC', ',', '.', 'SPACE', 'CURSORL', 'CURSORR', 'PASTE', 'IME', 'DONE'],
+    ['y', 'x', 'c', 'v', 'b', 'n', 'm', ','],
   ];
 
   /// Large targets for PINs and ports, phone dialer arrangement.
@@ -230,47 +183,44 @@ class KeyboardLayouts {
     ['CURSORL', 'CURSORR', 'DONE'],
   ];
 
-  static const List<String> _dockedBottomRow = [
-    'IME',
-    'SPACE',
-    'SPACE',
-    'SPACE',
-    'SPACE',
-    'SPACE',
-    'SPACE',
-    'SPACE',
-    'CURSORL',
-    'CURSORR',
-    'PASTE',
-    'DONE',
-  ];
+  /// The bottom row: the [extras] this field offers, then paste, the caret
+  /// keys and Done. The first sits under the mode rail, and space fills the
+  /// cells between it and the rest.
+  static List<String> bottomRow(List<String> extras) {
+    final keys = [...extras, 'PASTE'];
+    final right = [...keys.skip(1), 'CURSORL', 'CURSORR'];
+    return [
+      keys.first,
+      for (var i = right.length; i < 10; i++) 'SPACE',
+      ...right,
+      'DONE',
+    ];
+  }
 
-  /// Docked rows are twelve cells: the mode rail, ten characters and the
+  /// Rows are twelve cells: the mode rail, ten characters and the
   /// action column. A key repeated in neighboring cells is one key spanning
-  /// them, so Delete and Done each cover two rows and space covers seven
+  /// them, so Delete and Done each cover two rows and space covers several
   /// columns. The semicolon is left out, it sits behind ':' and ','.
-  static const List<List<String>> dockedNumeric = [
+  static const List<List<String>> numericRows = [
     ['MODE_LOWER', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'BACKSPACE'],
     ['MODE_UPPER', '!', '@', '#', r'$', '%', '^', '&', '*', '(', ')', 'BACKSPACE'],
     ['MODE_NUM', '-', '_', '=', '+', ':', "'", '?', '/', ',', '.', 'DONE'],
-    _dockedBottomRow,
   ];
 
   static final Map<KeyboardLayoutVariant, List<List<String>>> _upperCache = {};
   static final Map<(KeyboardLayoutVariant, bool), List<List<String>>>
-  _dockedCache = {};
+  _letterCache = {};
 
-  static List<List<String>> dockedFor(
+  static List<List<String>> letterRows(
     KeyboardLayoutVariant variant, {
     required bool shifted,
   }) {
-    return _dockedCache.putIfAbsent((variant, shifted), () {
+    return _letterCache.putIfAbsent((variant, shifted), () {
       final rows = shifted ? upperFor(variant) : lowerFor(variant);
       return [
         ['MODE_LOWER', ...rows[0], 'BACKSPACE'],
         ['MODE_UPPER', ...rows[1], 'BACKSPACE'],
-        ['MODE_NUM', ...rows[2].sublist(1, rows[2].length - 1), '.', '@', 'DONE'],
-        _dockedBottomRow,
+        ['MODE_NUM', ...rows[2], '.', '@', 'DONE'],
       ];
     });
   }
@@ -296,7 +246,6 @@ class KeyboardLayouts {
   }
 
   static String _shiftKey(String key) {
-    if (key.length > 1) return key;
     if (key == "'") return '"';
     return key.toUpperCase();
   }
@@ -375,8 +324,31 @@ class _KeyboardChip {
 class CustomKeyboard extends StatefulWidget {
   static KeyboardStrings strings = const KeyboardStrings();
 
-  /// The app saves a style picked from the keyboard's own picker.
-  static ValueChanged<KeyboardStyle>? onStylePicked;
+  /// Chinese input. Null leaves the keyboard without its 中/英 key.
+  static TextComposer? composer;
+
+  /// Null on a device with no speech recognizer, which hides the microphone.
+  static KeyboardVoice? voice;
+
+  /// Null where a phone can't reach the app, which hides the phone key.
+  static KeyboardPhonePageBuilder? phonePageBuilder;
+
+  /// Whether the last field was left typing Chinese, so the next one starts
+  /// the same way. Null until the key is used, when the app language decides.
+  static bool? _composeChoice;
+
+  /// The keyboard that last used [composer] or [voice]. A settings preview can
+  /// show another one, which must leave them alone when it goes.
+  static CustomKeyboardState? _inputUser;
+
+  @visibleForTesting
+  static void resetInputs() {
+    composer = null;
+    voice = null;
+    phonePageBuilder = null;
+    _composeChoice = null;
+    _inputUser = null;
+  }
 
   final KeyboardController keyboardController;
   final KeyboardType keyboardType;
@@ -410,14 +382,25 @@ class CustomKeyboardState extends State<CustomKeyboard> {
   final ValueNotifier<List<String>?> _alternateOptions =
       ValueNotifier<List<String>?>(null);
   final ValueNotifier<int> _alternateIndex = ValueNotifier<int>(0);
-  final ValueNotifier<int?> _styleChoice = ValueNotifier<int?>(null);
+  final ValueNotifier<bool> _composes = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _phoneOpen = ValueNotifier<bool>(false);
+  final ValueNotifier<String?> _notice = ValueNotifier<String?>(null);
 
   bool _pendingAlternateSelect = false;
+
+  // Whether holding OK acts again. Decided as it goes down, since the press
+  // can move focus to a key that repeats.
+  bool _holdRepeats = false;
   bool _alternateAwaitingSelectRelease = false;
 
   // The app's back handler sees each Back before this keyboard does. When it
   // closes a popup, the same press reaching here must not close the keyboard.
   bool _backClosedPopup = false;
+
+  // Counts up when a dictation ends, so words it still hears are dropped.
+  int _dictation = 0;
+  bool _dictationStarting = false;
+  bool _insertingHeard = false;
 
   KeyboardLayoutVariant _layoutVariant = KeyboardLayoutVariant.qwerty;
 
@@ -432,28 +415,55 @@ class CustomKeyboardState extends State<CustomKeyboard> {
 
   bool get _usesNumberPad => widget.inputPurpose == InputPurpose.numeric;
 
-  KeyboardStyle get _style => widget.keyboardController.style;
+  TextComposer? get _composer =>
+      _composes.value && _canCompose ? CustomKeyboard.composer : null;
 
-  bool get _isDocked => _style == KeyboardStyle.docked;
+  bool get _isComposing => _composer?.isComposing ?? false;
+
+  bool get _isPassword =>
+      widget.obscureText || widget.inputPurpose == InputPurpose.password;
+
+  bool get _canCompose =>
+      CustomKeyboard.composer != null &&
+      !_isPassword &&
+      const {
+        InputPurpose.text,
+        InputPurpose.search,
+        InputPurpose.username,
+      }.contains(widget.inputPurpose);
+
+  bool get _canDictate =>
+      CustomKeyboard.voice != null &&
+      !_isPassword &&
+      const {
+        InputPurpose.text,
+        InputPurpose.search,
+      }.contains(widget.inputPurpose);
+
+  // The phone's page travels over the network in the clear, which is no way
+  // to send a password.
+  bool get _canUsePhone =>
+      CustomKeyboard.phonePageBuilder != null &&
+      !_isPassword &&
+      !_usesNumberPad;
 
   List<List<String>> get _currentLayout {
     if (_usesNumberPad) {
       return KeyboardLayouts.numberPad;
     }
-    if (_isDocked) {
-      return _activeType.value == KeyboardType.numeric
-          ? KeyboardLayouts.dockedNumeric
-          : KeyboardLayouts.dockedFor(
+    return [
+      ...(_activeType.value == KeyboardType.numeric
+          ? KeyboardLayouts.numericRows
+          : KeyboardLayouts.letterRows(
               _layoutVariant,
               shifted: _isShifted.value,
-            );
-    }
-    if (_activeType.value == KeyboardType.numeric) {
-      return KeyboardLayouts.numeric;
-    }
-    return _isShifted.value
-        ? KeyboardLayouts.upperFor(_layoutVariant)
-        : KeyboardLayouts.lowerFor(_layoutVariant);
+            )),
+      KeyboardLayouts.bottomRow([
+        if (_canCompose) 'LANG',
+        if (_canUsePhone) 'PHONE',
+        if (_canDictate) 'MIC',
+      ]),
+    ];
   }
 
   /// Recent entries as chips, filtered down as typing narrows them.
@@ -490,6 +500,12 @@ class CustomKeyboardState extends State<CustomKeyboard> {
   }
 
   List<_KeyboardChip> get _contextChips {
+    if (_isComposing) {
+      return [
+        for (final candidate in _composer!.candidates)
+          _KeyboardChip(label: candidate, value: candidate),
+      ];
+    }
     switch (widget.inputPurpose) {
       case InputPurpose.url:
         return [
@@ -557,7 +573,7 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     _selectedCol.value = _homeCol;
     widget.keyboardController.dismissPopup = _dismissPopup;
     _lastControllerText = widget.keyboardController.text;
-    widget.keyboardController.addListener(_onControllerTextChanged);
+    widget.keyboardController.addListener(_onControllerChanged);
     _refreshSearchSuggestions(immediate: true);
   }
 
@@ -571,6 +587,14 @@ class CustomKeyboardState extends State<CustomKeyboard> {
       _layoutVariant = variant;
       _resetSelection();
     }
+    // Names are mostly typed in Latin letters, so a username starts there.
+    _composes.value =
+        widget.inputPurpose != InputPurpose.username &&
+        (CustomKeyboard._composeChoice ??
+            const {
+              'zh',
+              'yue',
+            }.contains(Localizations.maybeLocaleOf(context)?.languageCode));
   }
 
   @override
@@ -597,10 +621,20 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     }
   }
 
-  void _onControllerTextChanged() {
+  void _onControllerChanged() {
+    if (!widget.keyboardController.isVisible) {
+      _stopInputs();
+      return;
+    }
     final next = widget.keyboardController.text;
     if (next == _lastControllerText) return;
     _lastControllerText = next;
+
+    // The next words heard would undo an edit made while dictating.
+    if (!_insertingHeard) {
+      _endDictation();
+      _notice.value = null;
+    }
 
     _refreshSearchSuggestions();
 
@@ -670,22 +704,13 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     _suggestionsDebounce = Timer(const Duration(milliseconds: 280), runFetch);
   }
 
-  // Docked opens on the first letter rather than the mode rail beside it.
-  int get _homeCol => _isDocked && !_usesNumberPad ? 1 : 0;
+  // Opens on the first letter rather than the mode rail beside it.
+  int get _homeCol => _usesNumberPad ? 0 : 1;
 
   void _resetSelection() {
     _selectedRow.value = 0;
     _selectedCol.value = _homeCol;
     _selectedChip.value = 0;
-  }
-
-  void _switchType() {
-    _activeType.value = _activeType.value == KeyboardType.alphabetic
-        ? KeyboardType.numeric
-        : KeyboardType.alphabetic;
-    _isShifted.value = false;
-    _dismissAlternates();
-    _resetSelection();
   }
 
   void _onMove(int dRow, int dCol) {
@@ -703,8 +728,12 @@ class CustomKeyboardState extends State<CustomKeyboard> {
 
       if (dCol != 0 && chips.isNotEmpty) {
         final rowLength = chips.length;
-        var nextChip = (_selectedChip.value + dCol) % rowLength;
-        if (nextChip < 0) nextChip += rowLength;
+        var nextChip = _selectedChip.value + dCol;
+        // A long run of candidates stops at its ends, since wrapping past
+        // the last would lose the place.
+        nextChip = _isComposing
+            ? nextChip.clamp(0, rowLength - 1)
+            : nextChip % rowLength;
         _selectedChip.value = nextChip;
       }
       return;
@@ -717,8 +746,8 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     int nextRow = row;
     int nextCol = col;
 
-    // A key repeated in neighboring cells is one key spanning them (docked
-    // Delete, Done and space), so a move steps past the rest of its cells.
+    // A key repeated in neighboring cells is one key spanning them (Delete,
+    // Done and space), so a move steps past the rest of its cells.
     if (dRow != 0) {
       do {
         nextRow += dRow;
@@ -756,6 +785,10 @@ class CustomKeyboardState extends State<CustomKeyboard> {
       if (chips.isEmpty) return;
 
       final chipIndex = _selectedChip.value.clamp(0, chips.length - 1);
+      if (_isComposing) {
+        _chooseCandidate(chipIndex);
+        return;
+      }
       final chip = chips[chipIndex];
       if (chip.submitOnTap || chip.replaceOnTap) {
         widget.keyboardController.setText(chip.value);
@@ -773,46 +806,152 @@ class CustomKeyboardState extends State<CustomKeyboard> {
 
     switch (key) {
       case 'BACKSPACE':
-        controller.backspace();
-        break;
-      case 'SPACE':
-        controller.addSpace();
-        break;
-      case 'SHIFT':
-        _isShifted.value = !_isShifted.value;
-        break;
-      case 'CURSORL':
-        controller.moveCursor(-1);
-        break;
-      case 'CURSORR':
-        controller.moveCursor(1);
-        break;
-      case 'PASTE':
-        _pasteFromClipboard();
-        break;
-      case 'DONE':
-        controller.hide(true);
-        break;
-      case '123':
-      case 'ABC':
-        _switchType();
-        break;
+        _backspace();
+        return;
+      case 'SPACE' when _isComposing:
+      case 'DONE' when _isComposing:
+        _chooseCandidate(0);
+        return;
       case 'MODE_LOWER':
       case 'MODE_UPPER':
       case 'MODE_NUM':
-        // Every docked layout has the same shape, so focus stays on the rail.
+        // Every layout has the same shape, so focus stays on the rail.
         _activeType.value = key == 'MODE_NUM'
             ? KeyboardType.numeric
             : KeyboardType.alphabetic;
         _isShifted.value = key == 'MODE_UPPER';
-        break;
-      case 'IME':
-        _styleChoice.value = _style.index;
-        break;
-      default:
-        controller.addCharacter(key);
-        break;
+        return;
     }
+    if (key.length == 1) {
+      _type(key);
+      return;
+    }
+
+    // The rest act on the field itself, so what's being typed lands first.
+    _commitLetters();
+    switch (key) {
+      case 'SPACE':
+        controller.addSpace();
+      case 'CURSORL':
+        controller.moveCursor(-1);
+      case 'CURSORR':
+        controller.moveCursor(1);
+      case 'PASTE':
+        _pasteFromClipboard();
+      case 'DONE':
+        controller.hide(true);
+      case 'LANG':
+        CustomKeyboard._composeChoice = _composes.value = !_composes.value;
+      case 'PHONE':
+        _endDictation();
+        _phoneOpen.value = true;
+      case 'MIC':
+        unawaited(_toggleVoice());
+    }
+  }
+
+  /// Types one character, through the composer when it takes it.
+  void _type(String character) {
+    final composer = _composer;
+    if (composer != null && composer.type(character)) {
+      CustomKeyboard._inputUser = this;
+      _onComposed();
+      return;
+    }
+    _commitLetters();
+    widget.keyboardController.addCharacter(character);
+  }
+
+  void _backspace() {
+    if (_isComposing) {
+      _composer!.backspace();
+      _onComposed();
+      return;
+    }
+    widget.keyboardController.backspace();
+  }
+
+  void _chooseCandidate(int index) {
+    // Letters that spell nothing have no candidates, so they stay letters.
+    if (_composer?.candidates.isEmpty ?? false) {
+      _commitLetters();
+      return;
+    }
+    final text = _composer?.choose(index);
+    if (text != null) widget.keyboardController.insertText(text);
+    _onComposed();
+  }
+
+  /// Ends a composition by typing its letters as they are.
+  void _commitLetters() {
+    if (!_isComposing) return;
+    final letters = _composer!.composing.replaceAll("'", '');
+    _composer!.reset();
+    widget.keyboardController.insertText(letters);
+    _onComposed();
+  }
+
+  void _onComposed() {
+    if (!mounted) return;
+    setState(() {
+      _selectedChip.value = 0;
+      if (_selectedRow.value < 0 && !_isComposing) _selectedRow.value = 0;
+    });
+  }
+
+  Future<void> _toggleVoice() async {
+    final voice = CustomKeyboard.voice;
+    if (voice == null || _dictationStarting) return;
+    if (voice.isListening) {
+      await voice.stop();
+      return;
+    }
+    _notice.value = null;
+    // What's heard goes in at the caret, and each longer guess replaces the
+    // one before it.
+    final controller = widget.keyboardController;
+    final before = controller.text.substring(0, controller.cursor);
+    final after = controller.text.substring(controller.cursor);
+    final dictation = ++_dictation;
+    CustomKeyboard._inputUser = this;
+    _dictationStarting = true;
+    await voice.start(
+      context: context,
+      onText: (heard) {
+        if (dictation != _dictation) return;
+        _insertingHeard = true;
+        controller.setTextAt(
+          '$before$heard$after',
+          before.length + heard.length,
+        );
+        _insertingHeard = false;
+      },
+      onError: (message) {
+        if (dictation == _dictation) _notice.value = message;
+      },
+    );
+    _dictationStarting = false;
+    // Starting can take a while, and stop does nothing until it's done.
+    if (dictation != _dictation) await voice.stop();
+  }
+
+  void _endDictation() {
+    _dictation++;
+    final voice = CustomKeyboard.voice;
+    if (CustomKeyboard._inputUser == this &&
+        voice != null &&
+        voice.isListening) {
+      unawaited(voice.stop());
+    }
+  }
+
+  /// The composer and the microphone are shared by every keyboard, so a
+  /// closing one lets go of both before the next one opens.
+  void _stopInputs() {
+    _endDictation();
+    if (CustomKeyboard._inputUser != this) return;
+    CustomKeyboard.composer?.reset();
+    CustomKeyboard._inputUser = null;
   }
 
   Future<void> _pasteFromClipboard() async {
@@ -844,27 +983,26 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     return true;
   }
 
-  void _pickStyle(KeyboardStyle style) {
-    _styleChoice.value = null;
-    CustomKeyboard.onStylePicked?.call(style);
-    widget.keyboardController.style = style;
-    if (style == KeyboardStyle.native) {
-      widget.keyboardController.requestSystemKeyboard();
-      return;
-    }
-    _resetSelection();
-  }
-
-  bool _dismissPopup() {
-    if (_styleChoice.value != null) {
-      _styleChoice.value = null;
+  /// Closes whatever is open above the keys, most recent first.
+  bool _closeTopmost() {
+    if (_phoneOpen.value) {
+      _phoneOpen.value = false;
     } else if (_alternateOptions.value != null) {
       _dismissAlternates();
+    } else if (_isComposing) {
+      _composer!.reset();
+      _onComposed();
     } else {
       return false;
     }
-    _backClosedPopup = true;
     return true;
+  }
+
+  bool _dismissPopup() => _backClosedPopup = _closeTopmost();
+
+  void _goBack() {
+    _cancelSelectHold();
+    if (!_closeTopmost()) widget.keyboardController.hide(false);
   }
 
   void _dismissAlternates() {
@@ -876,6 +1014,7 @@ class CustomKeyboardState extends State<CustomKeyboard> {
   void _commitAlternateSelection() {
     final options = _alternateOptions.value;
     if (options == null || options.isEmpty) return;
+    _commitLetters();
     widget.keyboardController.addCharacter(options[_alternateIndex.value]);
     _dismissAlternates();
   }
@@ -888,13 +1027,12 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     _alternateIndex.value = next < 0 ? next + options.length : next;
   }
 
-  /// Keys that act again on every repeat while select is held down.
-  bool get _selectedKeyRepeats {
-    final key = _selectedKey;
-    return key == 'BACKSPACE' || key == 'CURSORL' || key == 'CURSORR';
-  }
-
   void _startSelectHold() {
+    _holdRepeats = const {
+      'BACKSPACE',
+      'CURSORL',
+      'CURSORR',
+    }.contains(_selectedKey);
     if (_selectedRow.value < 0) {
       _onAction();
       return;
@@ -919,7 +1057,14 @@ class CustomKeyboardState extends State<CustomKeyboard> {
 
   void _cancelSelectHold() {
     _pendingAlternateSelect = false;
+    _holdRepeats = false;
   }
+
+  static bool _isArrow(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.arrowUp ||
+      key == LogicalKeyboardKey.arrowDown ||
+      key == LogicalKeyboardKey.arrowLeft ||
+      key == LogicalKeyboardKey.arrowRight;
 
   KeyEventResult _handleKey(KeyEvent event) {
     if (event is KeyDownEvent && _backClosedPopup) {
@@ -931,29 +1076,16 @@ class CustomKeyboardState extends State<CustomKeyboard> {
         return KeyEventResult.handled;
       }
     }
-    final choice = _styleChoice.value;
-    if (choice != null) {
-      // The release of the press that opened the picker lands here too, so
-      // only fresh presses act.
-      if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-        return KeyEventResult.handled;
-      }
-      final key = event.logicalKey;
-      final last = KeyboardStyle.values.length - 1;
-      if (key == LogicalKeyboardKey.arrowUp ||
-          key == LogicalKeyboardKey.arrowLeft) {
-        _styleChoice.value = (choice - 1).clamp(0, last);
-      } else if (key == LogicalKeyboardKey.arrowDown ||
-          key == LogicalKeyboardKey.arrowRight) {
-        _styleChoice.value = (choice + 1).clamp(0, last);
-      } else if ((key == LogicalKeyboardKey.enter ||
-              key == LogicalKeyboardKey.select) &&
-          event is KeyDownEvent) {
-        _pickStyle(KeyboardStyle.values[choice]);
-      } else if (key == LogicalKeyboardKey.escape ||
-          key == LogicalKeyboardKey.exit ||
-          key == LogicalKeyboardKey.goBack) {
-        _styleChoice.value = null;
+    if (_phoneOpen.value) {
+      // The phone has the typing, so all the remote does here is close it. The
+      // release of the press that opened it lands here too.
+      if (event is KeyDownEvent &&
+          (event.logicalKey == LogicalKeyboardKey.enter ||
+              event.logicalKey == LogicalKeyboardKey.select ||
+              event.logicalKey == LogicalKeyboardKey.escape ||
+              event.logicalKey == LogicalKeyboardKey.exit ||
+              event.logicalKey == LogicalKeyboardKey.goBack)) {
+        _phoneOpen.value = false;
       }
       return KeyEventResult.handled;
     }
@@ -1038,7 +1170,7 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     }
 
     if (event.logicalKey == LogicalKeyboardKey.backspace) {
-      widget.keyboardController.backspace();
+      _backspace();
       return KeyEventResult.handled;
     }
 
@@ -1047,18 +1179,9 @@ class CustomKeyboardState extends State<CustomKeyboard> {
       LogicalKeyboardKey.arrowDown: () => _onMove(1, 0),
       LogicalKeyboardKey.arrowLeft: () => _onMove(0, -1),
       LogicalKeyboardKey.arrowRight: () => _onMove(0, 1),
-      LogicalKeyboardKey.escape: () {
-        _cancelSelectHold();
-        widget.keyboardController.hide(false);
-      },
-      LogicalKeyboardKey.exit: () {
-        _cancelSelectHold();
-        widget.keyboardController.hide(false);
-      },
-      LogicalKeyboardKey.goBack: () {
-        _cancelSelectHold();
-        widget.keyboardController.hide(false);
-      },
+      LogicalKeyboardKey.escape: _goBack,
+      LogicalKeyboardKey.exit: _goBack,
+      LogicalKeyboardKey.goBack: _goBack,
     };
 
     if ((event.logicalKey == LogicalKeyboardKey.enter ||
@@ -1074,13 +1197,15 @@ class CustomKeyboardState extends State<CustomKeyboard> {
       if (_pendingAlternateSelect && _selectedRow.value >= 0) {
         _pendingAlternateSelect = false;
         _openAlternatesForKey(_selectedKey);
-      } else if (_selectedRow.value >= 0 && _selectedKeyRepeats) {
+      } else if (_holdRepeats) {
         _onAction();
       }
       return KeyEventResult.handled;
     }
 
     if (handlers.containsKey(event.logicalKey)) {
+      // Moving on before OK is up types the key it went down on, not the next.
+      if (_isArrow(event.logicalKey)) _finishSelectHold();
       handlers[event.logicalKey]?.call();
       return KeyEventResult.handled;
     }
@@ -1089,7 +1214,11 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     if (character != null && character.isNotEmpty) {
       final charCode = character.codeUnitAt(0);
       if ((charCode >= 32 && charCode <= 126) || charCode > 127) {
-        widget.keyboardController.addCharacter(character);
+        if (character == ' ' && _isComposing) {
+          _chooseCandidate(0);
+        } else {
+          _type(character);
+        }
         return KeyEventResult.handled;
       }
     }
@@ -1097,107 +1226,17 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     return KeyEventResult.ignored;
   }
 
-  _KeyboardPalette _paletteFor(ThemeData theme) {
+  _KeyboardPalette get _palette {
     final accent = AppColorScheme.accent;
-    final accentText = Color.lerp(accent, Colors.white, 0.55)!;
-
-    switch (_style) {
-      case KeyboardStyle.glass:
-        return _KeyboardPalette(
-          scrim: const Color(0x6B06080C),
-          panel: const Color(0xE01C1E24),
-          panelBorder: const BorderSide(color: Color(0x17FFFFFF)),
-          panelRadius: BorderRadius.circular(14),
-          idleKey: const Color(0x13FFFFFF),
-          idleKeyBorder: BorderSide.none,
-          functionKey: const Color(0x09FFFFFF),
-          selectedKey: const Color(0xFFF5F7FA),
-          selectedKeyBorder: BorderSide.none,
-          textPrimary: const Color(0xEBFFFFFF),
-          textMuted: const Color(0x9EFFFFFF),
-          textOnSelected: const Color(0xFF0B0D12),
-          chipBackground: const Color(0x0FFFFFFF),
-          chipBorder: BorderSide.none,
-          chipRadius: BorderRadius.circular(10),
-          focusGlow: const [
-            BoxShadow(
-              color: Color(0x8C000000),
-              blurRadius: 26,
-              offset: Offset(0, 10),
-            ),
-            BoxShadow(color: Color(0x29FFFFFF), blurRadius: 28),
-          ],
-          accent: accent,
-          accentText: accentText,
-          keyTextStyle: theme.textTheme.titleMedium,
-          keyHeight: 44,
-          rowGap: 8,
-          keyRadius: BorderRadius.circular(12),
-          selectedScale: 1.12,
-          glass: true,
-        );
-      case KeyboardStyle.docked:
-        // Dark text where the accent is light enough to carry it, the 0.19
-        // cut is where the two contrast ratios meet.
-        final onAccent = accent.computeLuminance() > 0.19
-            ? const Color(0xFF04131A)
-            : Colors.white;
-        return _KeyboardPalette(
-          scrim: const Color(0x8C040508),
-          panel: const Color(0xF70B0C10),
-          panelBorder: const BorderSide(color: Color(0x12FFFFFF)),
-          panelRadius: BorderRadius.circular(14),
-          idleKey: const Color(0x0FFFFFFF),
-          idleKeyBorder: BorderSide.none,
-          functionKey: const Color(0x0DFFFFFF),
-          selectedKey: accent,
-          selectedKeyBorder: BorderSide.none,
-          textPrimary: const Color(0xD1FFFFFF),
-          textMuted: const Color(0x73FFFFFF),
-          textOnSelected: onAccent,
-          chipBackground: Colors.transparent,
-          chipBorder: BorderSide.none,
-          chipRadius: BorderRadius.circular(10),
-          focusGlow: [
-            BoxShadow(color: accent.withValues(alpha: 0.18), spreadRadius: 5),
-            BoxShadow(
-              color: accent.withValues(alpha: 0.28),
-              blurRadius: 30,
-              offset: const Offset(0, 12),
-            ),
-          ],
-          accent: accent,
-          accentText: accentText,
-          keyTextStyle: theme.textTheme.titleMedium,
-        );
-      case KeyboardStyle.native:
-      case KeyboardStyle.classic:
-        final borders = ThemeRegistry.active.borders;
-        final idleKey = theme.colorScheme.surfaceContainerHighest.scaleAlpha(
-          0.92,
-        );
-        return _KeyboardPalette(
-          panel: theme.colorScheme.surface,
-          panelBorder: borders.cardBorder,
-          panelRadius: borders.cardRadius,
-          idleKey: idleKey,
-          idleKeyBorder: borders.chipBorder,
-          functionKey: idleKey,
-          selectedKey: AppColorScheme.buttonFocused,
-          selectedKeyBorder: borders.focusBorder,
-          textPrimary: AppColorScheme.onSurface,
-          textMuted: AppColorScheme.onSurface.withValues(alpha: 0.64),
-          textOnSelected: AppColorScheme.onButtonFocused,
-          chipBackground: borders.chipBackground,
-          chipBorder: borders.chipBorder,
-          chipRadius: borders.chipRadius,
-          focusGlow: borders.focusGlow,
-          accent: accent,
-          accentText: accentText,
-          keyTextStyle: theme.textTheme.titleMedium,
-          keyRadius: borders.chipRadius,
-        );
-    }
+    return _KeyboardPalette(
+      accent: accent,
+      accentText: Color.lerp(accent, Colors.white, 0.55)!,
+      // Dark text where the accent is light enough to carry it, the 0.19 cut
+      // is where the two contrast ratios meet.
+      textOnSelected: accent.computeLuminance() > 0.19
+          ? const Color(0xFF04131A)
+          : Colors.white,
+    );
   }
 
   String get _doneLabel => widget.inputPurpose == InputPurpose.search
@@ -1215,6 +1254,8 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     _selectedCol.value = col;
     final key = _currentLayout[row][col];
     if (key == 'BACKSPACE') {
+      _composer?.reset();
+      _onComposed();
       widget.keyboardController.clear();
       return;
     }
@@ -1232,215 +1273,45 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     _onAction();
   }
 
-  Widget _buildGrid(_KeyboardPalette palette) {
-    return _KeyboardGrid(
+  Widget _buildKeyboard(List<_KeyboardChip> chips) {
+    final phonePage = CustomKeyboard.phonePageBuilder;
+    return _KeyboardView(
       layout: _currentLayout,
-      uniformKeySpans: _usesNumberPad,
-      selectedRow: _selectedRow,
-      selectedCol: _selectedCol,
-      isShifted: _isShifted,
+      numberPad: _usesNumberPad,
+      selectedRow: _selectedRow.value,
+      selectedCol: _selectedCol.value,
+      selectedChip: _selectedChip.value,
+      chips: chips,
+      composing: _isComposing ? _composer!.composing : '',
+      composes: _composer != null,
+      listening: CustomKeyboard.voice?.isListening ?? false,
+      notice: _notice.value,
+      phonePage: _phoneOpen.value && phonePage != null
+          ? phonePage(
+              context,
+              text: widget.keyboardController.text,
+              onText: widget.keyboardController.setText,
+              onSubmit: () => widget.keyboardController.hide(true),
+            )
+          : null,
+      text: widget.keyboardController.text,
+      cursor: widget.keyboardController.cursor,
+      obscureText: widget.obscureText,
+      activeMode: _activeType.value == KeyboardType.numeric
+          ? 'MODE_NUM'
+          : (_isShifted.value ? 'MODE_UPPER' : 'MODE_LOWER'),
       alternateOptions: _alternateOptions.value,
       alternateIndex: _alternateIndex.value,
-      palette: palette,
       doneLabel: _doneLabel,
-      styleChoice: _styleChoice.value,
-      style: _style,
+      doneIcon: widget.inputPurpose == InputPurpose.search
+          ? Icons.search_rounded
+          : Icons.check_rounded,
+      palette: _palette,
       onKeyTapped: _tapKey,
       onKeyLongPressed: _longPressKey,
       onAlternateTapped: _tapAlternate,
-      onStylePicked: _pickStyle,
+      onChipTapped: _tapChip,
     );
-  }
-
-  Widget _buildKeys(List<_KeyboardChip> chips, _KeyboardPalette palette) {
-    switch (_style) {
-      case KeyboardStyle.docked:
-        return ListenableBuilder(
-          listenable: Listenable.merge([
-            _selectedRow,
-            _selectedCol,
-            _selectedChip,
-          ]),
-          builder: (context, _) => _DockedKeyboard(
-            layout: _currentLayout,
-            numberPad: _usesNumberPad,
-            selectedRow: _selectedRow.value,
-            selectedCol: _selectedCol.value,
-            selectedChip: _selectedChip.value,
-            chips: chips,
-            text: widget.keyboardController.text,
-            cursor: widget.keyboardController.cursor,
-            obscureText: widget.obscureText,
-            activeMode: _activeType.value == KeyboardType.numeric
-                ? 'MODE_NUM'
-                : (_isShifted.value ? 'MODE_UPPER' : 'MODE_LOWER'),
-            alternateOptions: _alternateOptions.value,
-            alternateIndex: _alternateIndex.value,
-            doneLabel: _doneLabel,
-            doneIcon: widget.inputPurpose == InputPurpose.search
-                ? Icons.search_rounded
-                : Icons.check_rounded,
-            styleChoice: _styleChoice.value,
-            palette: palette,
-            onKeyTapped: _tapKey,
-            onKeyLongPressed: _longPressKey,
-            onAlternateTapped: _tapAlternate,
-            onChipTapped: _tapChip,
-            onStylePicked: _pickStyle,
-          ),
-        );
-      case KeyboardStyle.glass:
-        final showHeader = chips.isNotEmpty || !_usesNumberPad;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (showHeader)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: SizedBox(
-                  height: 36,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _ContextChipBar(
-                          chips: chips,
-                          selectedRow: _selectedRow,
-                          selectedChip: _selectedChip,
-                          palette: palette,
-                          leadingIcon:
-                              widget.inputPurpose == InputPurpose.search
-                              ? Icons.search_rounded
-                              : null,
-                          onChipTapped: _tapChip,
-                        ),
-                      ),
-                      if (!_usesNumberPad) ...[
-                        const SizedBox(width: 16),
-                        _KeyHint(
-                          cap: _okCap,
-                          label: CustomKeyboard.strings.holdForAccents,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            _buildGrid(palette),
-          ],
-        );
-      case KeyboardStyle.native:
-      case KeyboardStyle.classic:
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (chips.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _ContextChipBar(
-                  chips: chips,
-                  selectedRow: _selectedRow,
-                  selectedChip: _selectedChip,
-                  palette: palette,
-                  onChipTapped: _tapChip,
-                ),
-              ),
-            _buildGrid(palette),
-          ],
-        );
-    }
-  }
-
-  Widget _buildFrame(Widget keys, _KeyboardPalette palette) {
-    switch (_style) {
-      case KeyboardStyle.docked:
-        return GestureDetector(
-          onTap: () {},
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.panel,
-              border: Border(top: palette.panelBorder),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x80000000),
-                  blurRadius: 60,
-                  offset: Offset(0, -30),
-                ),
-              ],
-            ),
-            child: SizedBox(
-              width: double.infinity,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
-                child: Center(
-                  heightFactor: 1,
-                  child: FittedBox(fit: BoxFit.scaleDown, child: keys),
-                ),
-              ),
-            ),
-          ),
-        );
-      case KeyboardStyle.glass:
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 18),
-          child: GestureDetector(
-            onTap: () {},
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: _usesNumberPad ? 340 : 850,
-              ),
-              // The pane sits behind the keys rather than around them,
-              // since it clips and the alternate popup has to float free.
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fill(
-                    child: glassPane(
-                      tier: GlassSettings.tier,
-                      fallbackColor: palette.panel,
-                      cornerRadius: 24,
-                      shadow: true,
-                      context: context,
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-                    child: keys,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      case KeyboardStyle.native:
-      case KeyboardStyle.classic:
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-          child: GestureDetector(
-            onTap: () {},
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: _usesNumberPad ? 320 : 820,
-              ),
-              child: Material(
-                color: palette.panel,
-                elevation: 8,
-                shadowColor: Colors.black.withValues(alpha: 0.35),
-                shape: RoundedRectangleBorder(
-                  borderRadius: palette.panelRadius,
-                  side: palette.panelBorder,
-                ),
-                // No clip, so the alternate character popup can float
-                // above the panel edge for keys on the top row.
-                clipBehavior: Clip.none,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                  child: keys,
-                ),
-              ),
-            ),
-          ),
-        );
-    }
   }
 
   @override
@@ -1451,8 +1322,6 @@ class CustomKeyboardState extends State<CustomKeyboard> {
         if (!widget.keyboardController.isVisible) {
           return const SizedBox.shrink();
         }
-
-        final palette = _paletteFor(Theme.of(context));
 
         final chips = _contextChips;
         if (_selectedRow.value < 0 && chips.isEmpty) {
@@ -1468,27 +1337,36 @@ class CustomKeyboardState extends State<CustomKeyboard> {
           autofocus: true,
           child: ListenableBuilder(
             listenable: Listenable.merge([
+              _selectedRow,
+              _selectedCol,
+              _selectedChip,
               _activeType,
               _isShifted,
               _alternateOptions,
               _alternateIndex,
-              _styleChoice,
+              _composes,
+              _phoneOpen,
+              _notice,
+              CustomKeyboard.voice,
             ]),
-            builder: (context, _) => _buildKeys(chips, palette),
+            builder: (context, _) => _buildKeyboard(chips),
           ),
         );
 
         return SizedBox.expand(
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
-            onTap: () => widget.keyboardController.hide(true),
+            onTap: () {
+              _commitLetters();
+              widget.keyboardController.hide(true);
+            },
             child: ColoredBox(
-              color: palette.scrim,
+              color: _KeyboardPalette.scrim,
               child: SafeArea(
                 top: false,
                 child: Align(
                   alignment: Alignment.bottomCenter,
-                  child: _buildFrame(keys, palette),
+                  child: _buildFrame(keys),
                 ),
               ),
             ),
@@ -1498,12 +1376,42 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     );
   }
 
+  Widget _buildFrame(Widget keys) {
+    return GestureDetector(
+      onTap: () {},
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          color: _KeyboardPalette.panel,
+          border: Border(top: _KeyboardPalette.panelBorder),
+          boxShadow: [
+            BoxShadow(
+              color: Color(0x80000000),
+              blurRadius: 60,
+              offset: Offset(0, -30),
+            ),
+          ],
+        ),
+        child: SizedBox(
+          width: double.infinity,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
+            child: Center(
+              heightFactor: 1,
+              child: FittedBox(fit: BoxFit.scaleDown, child: keys),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _cancelSelectHold();
     _dismissAlternates();
+    if (widget.keyboardController.isVisible) _stopInputs();
     _suggestionsDebounce?.cancel();
-    widget.keyboardController.removeListener(_onControllerTextChanged);
+    widget.keyboardController.removeListener(_onControllerChanged);
     _selectedRow.dispose();
     _selectedCol.dispose();
     _selectedChip.dispose();
@@ -1511,534 +1419,13 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     _activeType.dispose();
     _alternateOptions.dispose();
     _alternateIndex.dispose();
-    _styleChoice.dispose();
+    _composes.dispose();
+    _phoneOpen.dispose();
+    _notice.dispose();
     if (widget.keyboardController.dismissPopup == _dismissPopup) {
       widget.keyboardController.dismissPopup = null;
     }
     super.dispose();
-  }
-}
-
-class _ContextChipBar extends StatelessWidget {
-  final List<_KeyboardChip> chips;
-  final ValueListenable<int> selectedRow;
-  final ValueListenable<int> selectedChip;
-  final _KeyboardPalette palette;
-  final IconData? leadingIcon;
-  final ValueChanged<int> onChipTapped;
-
-  const _ContextChipBar({
-    required this.chips,
-    required this.selectedRow,
-    required this.selectedChip,
-    required this.palette,
-    this.leadingIcon,
-    required this.onChipTapped,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 36,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: chips.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 6),
-        itemBuilder: (context, index) {
-          final chip = chips[index];
-          return ValueListenableBuilder<int>(
-            valueListenable: selectedRow,
-            builder: (context, row, _) {
-              return ValueListenableBuilder<int>(
-                valueListenable: selectedChip,
-                builder: (context, chipIndex, _) {
-                  final isSelected = row < 0 && chipIndex == index;
-                  final textColor = isSelected
-                      ? palette.textOnSelected
-                      : palette.textPrimary;
-                  final label = Text(
-                    chip.label,
-                    style: (palette.keyTextStyle ?? const TextStyle()).copyWith(
-                      fontSize: palette.glass ? 13.5 : 13,
-                      fontWeight: palette.glass
-                          ? FontWeight.w500
-                          : FontWeight.w600,
-                      color: textColor,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  );
-                  return GestureDetector(
-                    onTap: () => onChipTapped(index),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 90),
-                      curve: Curves.easeOut,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? palette.selectedKey
-                            : palette.chipBackground,
-                        borderRadius: palette.chipRadius,
-                        border: Border.fromBorderSide(
-                          isSelected
-                              ? palette.selectedKeyBorder
-                              : palette.chipBorder,
-                        ),
-                        boxShadow: isSelected ? palette.focusGlow : null,
-                      ),
-                      child: leadingIcon == null
-                          ? label
-                          : Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  leadingIcon,
-                                  size: 14,
-                                  color: textColor.withValues(alpha: 0.55),
-                                ),
-                                const SizedBox(width: 7),
-                                label,
-                              ],
-                            ),
-                    ),
-                  );
-                },
-              );
-            },
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _KeyboardGrid extends StatelessWidget {
-  final List<List<String>> layout;
-  final bool uniformKeySpans;
-  final ValueListenable<int> selectedRow;
-  final ValueListenable<int> selectedCol;
-  final ValueListenable<bool> isShifted;
-  final List<String>? alternateOptions;
-  final int alternateIndex;
-  final _KeyboardPalette palette;
-  final String doneLabel;
-  final int? styleChoice;
-  final KeyboardStyle style;
-  final void Function(int row, int col) onKeyTapped;
-  final void Function(int row, int col) onKeyLongPressed;
-  final ValueChanged<int> onAlternateTapped;
-  final ValueChanged<KeyboardStyle> onStylePicked;
-
-  const _KeyboardGrid({
-    required this.layout,
-    required this.uniformKeySpans,
-    required this.selectedRow,
-    required this.selectedCol,
-    required this.isShifted,
-    required this.alternateOptions,
-    required this.alternateIndex,
-    required this.palette,
-    required this.doneLabel,
-    required this.styleChoice,
-    required this.style,
-    required this.onKeyTapped,
-    required this.onKeyLongPressed,
-    required this.onAlternateTapped,
-    required this.onStylePicked,
-  });
-
-  double _getKeyUnitSpan(String key) {
-    if (uniformKeySpans) return 1.0;
-    if (key == 'SPACE') return 2.4;
-    if (['123', 'ABC', 'DONE', 'IME'].contains(key)) return 1.22;
-    return 1.0;
-  }
-
-  double _getKeyWidth(String key, double base) {
-    return base * _getKeyUnitSpan(key);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const double horizontalGapFactor = 0.1;
-        double maxRowSpan = 1.0;
-        for (final row in layout) {
-          final keySpan = row.fold<double>(
-            0,
-            (total, key) => total + _getKeyUnitSpan(key),
-          );
-          final gapSpan = (row.length - 1) * horizontalGapFactor;
-          final rowSpan = keySpan + gapSpan;
-          if (rowSpan > maxRowSpan) {
-            maxRowSpan = rowSpan;
-          }
-        }
-
-        final double baseWidth = constraints.maxWidth / maxRowSpan;
-        final double spacing = baseWidth * horizontalGapFactor;
-
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: List.generate(layout.length, (r) {
-            return Padding(
-              padding: EdgeInsets.only(bottom: palette.rowGap),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: spacing,
-                children: List.generate(layout[r].length, (c) {
-                  final key = layout[r][c];
-                  return ValueListenableBuilder<int>(
-                    valueListenable: selectedRow,
-                    builder: (context, sR, _) => ValueListenableBuilder<int>(
-                      valueListenable: selectedCol,
-                      builder: (context, sC, _) => _KeyboardKey(
-                        label: key,
-                        isSelected: sR == r && sC == c,
-                        isShifted: isShifted,
-                        alternateOptions: sR == r && sC == c
-                            ? alternateOptions
-                            : null,
-                        alternateIndex: alternateIndex,
-                        width: _getKeyWidth(key, baseWidth),
-                        palette: palette,
-                        doneLabel: doneLabel,
-                        styleChoice: key == 'IME' ? styleChoice : null,
-                        style: style,
-                        onTap: () => onKeyTapped(r, c),
-                        onLongPress: () => onKeyLongPressed(r, c),
-                        onAlternateTapped: onAlternateTapped,
-                        onStylePicked: onStylePicked,
-                      ),
-                    ),
-                  );
-                }),
-              ),
-            );
-          }),
-        );
-      },
-    );
-  }
-}
-
-class _KeyboardKey extends StatelessWidget {
-  final String label;
-  final bool isSelected;
-  final ValueListenable<bool> isShifted;
-  final List<String>? alternateOptions;
-  final int alternateIndex;
-  final double width;
-  final _KeyboardPalette palette;
-  final String doneLabel;
-  final int? styleChoice;
-  final KeyboardStyle style;
-  final VoidCallback onTap;
-  final VoidCallback onLongPress;
-  final ValueChanged<int> onAlternateTapped;
-  final ValueChanged<KeyboardStyle> onStylePicked;
-
-  const _KeyboardKey({
-    required this.label,
-    required this.isSelected,
-    required this.isShifted,
-    required this.alternateOptions,
-    required this.alternateIndex,
-    required this.width,
-    required this.palette,
-    required this.doneLabel,
-    required this.styleChoice,
-    required this.style,
-    required this.onTap,
-    required this.onLongPress,
-    required this.onAlternateTapped,
-    required this.onStylePicked,
-  });
-
-  static const _functionKeys = {
-    'SHIFT',
-    'BACKSPACE',
-    '123',
-    'ABC',
-    'SPACE',
-    'CURSORL',
-    'CURSORR',
-    'PASTE',
-    'IME',
-  };
-
-  bool get _hasAlternates => KeyboardLayouts.hasAlternates(label);
-
-  @override
-  Widget build(BuildContext context) {
-    final borderRadius = palette.keyRadius;
-    final scale = isSelected ? palette.selectedScale : 1.0;
-    final idleColor = palette.glass && label == 'DONE'
-        ? palette.accent.withValues(alpha: 0.2)
-        : (_functionKeys.contains(label) ? palette.functionKey : palette.idleKey);
-
-    return GestureDetector(
-      onTap: onTap,
-      onLongPress: _hasAlternates || label == 'BACKSPACE' ? onLongPress : null,
-      child: Stack(
-        clipBehavior: Clip.none,
-        alignment: Alignment.center,
-        children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 90),
-            curve: Curves.easeOut,
-            width: width,
-            height: palette.keyHeight,
-            transform: Matrix4.diagonal3Values(scale, scale, 1),
-            transformAlignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: isSelected ? palette.selectedKey : idleColor,
-              borderRadius: borderRadius,
-              border: Border.fromBorderSide(
-                isSelected ? palette.selectedKeyBorder : palette.idleKeyBorder,
-              ),
-              boxShadow: isSelected ? palette.focusGlow : null,
-            ),
-            child: Stack(
-              children: [
-                Center(child: _buildContent(context)),
-                // A quiet marker that holding this key opens more characters.
-                // Glass says so once in its header instead.
-                if (_hasAlternates && !palette.glass)
-                  Positioned(
-                    top: 5,
-                    right: 6,
-                    child: Container(
-                      width: 3.5,
-                      height: 3.5,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color:
-                            (isSelected
-                                    ? palette.textOnSelected
-                                    : palette.textMuted)
-                                .withValues(alpha: 0.55),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (alternateOptions != null && alternateOptions!.isNotEmpty)
-            Positioned(
-              bottom: palette.keyHeight + 4,
-              child: _AlternateCharacterPopup(
-                options: alternateOptions!,
-                selectedIndex: alternateIndex,
-                palette: palette,
-                onOptionTapped: onAlternateTapped,
-              ),
-            ),
-          if (styleChoice != null)
-            Positioned(
-              bottom: palette.keyHeight + 4,
-              child: _StylePicker(
-                focusedIndex: styleChoice!,
-                current: style,
-                palette: palette,
-                onPicked: onStylePicked,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGlassContent() {
-    final isFunction = _functionKeys.contains(label);
-    final color = isSelected
-        ? palette.textOnSelected
-        : (isFunction ? palette.textMuted : palette.textPrimary);
-    Widget word(String text, Color idle, FontWeight weight) => Text(
-      text,
-      style: (palette.keyTextStyle ?? const TextStyle()).copyWith(
-        color: isSelected ? palette.textOnSelected : idle,
-        fontSize: 13.5,
-        fontWeight: weight,
-      ),
-    );
-
-    switch (label) {
-      case 'BACKSPACE':
-        return Icon(Icons.backspace_outlined, color: color, size: 20);
-      case 'PASTE':
-        return Icon(Icons.content_paste_rounded, color: color, size: 17);
-      case 'CURSORL':
-        return Icon(Icons.chevron_left_rounded, color: color, size: 24);
-      case 'CURSORR':
-        return Icon(Icons.chevron_right_rounded, color: color, size: 24);
-      case 'IME':
-        return Icon(Icons.keyboard_alt_outlined, color: color, size: 19);
-      case 'SHIFT':
-        return ValueListenableBuilder<bool>(
-          valueListenable: isShifted,
-          builder: (context, shifted, _) => Icon(
-            shifted ? Icons.keyboard_capslock_rounded : Icons.arrow_upward_rounded,
-            color: shifted && !isSelected ? palette.textPrimary : color,
-            size: 19,
-          ),
-        );
-      case 'SPACE':
-        return word(
-          CustomKeyboard.strings.space,
-          Colors.white.withValues(alpha: 0.45),
-          FontWeight.w500,
-        );
-      case 'DONE':
-        return word(doneLabel, palette.accentText, FontWeight.w600);
-      case '123':
-      case 'ABC':
-        return word(label, palette.textMuted, FontWeight.w600);
-      default:
-        return Text(
-          label,
-          style: (palette.keyTextStyle ?? const TextStyle()).copyWith(
-            color: color,
-            fontSize: 19,
-            fontWeight: FontWeight.w500,
-          ),
-        );
-    }
-  }
-
-  Widget _buildContent(BuildContext context) {
-    if (palette.glass) return _buildGlassContent();
-    final color = isSelected ? palette.textOnSelected : palette.textPrimary;
-    switch (label) {
-      case 'BACKSPACE':
-        return Icon(Icons.backspace_outlined, color: color, size: 18);
-      case 'PASTE':
-        return Icon(Icons.content_paste_rounded, color: color, size: 16);
-      case 'CURSORL':
-        return Icon(Icons.keyboard_arrow_left, color: color, size: 22);
-      case 'CURSORR':
-        return Icon(Icons.keyboard_arrow_right, color: color, size: 22);
-      case 'DONE':
-        return Icon(
-          Icons.check_circle_outline,
-          color: isSelected ? palette.textOnSelected : palette.accent,
-          size: 20,
-        );
-      case 'IME':
-        return Icon(
-          Icons.keyboard_alt_outlined,
-          color: isSelected ? palette.textOnSelected : palette.accent,
-          size: 18,
-        );
-      case 'SHIFT':
-        return ValueListenableBuilder<bool>(
-          valueListenable: isShifted,
-          builder: (context, shifted, _) => Icon(
-            shifted ? Icons.keyboard_capslock : Icons.keyboard_arrow_up,
-            color: shifted
-                ? (isSelected ? palette.textOnSelected : palette.accent)
-                : color,
-            size: 20,
-          ),
-        );
-      case 'SPACE':
-        return Container(
-          width: width * 0.5,
-          height: 4,
-          decoration: BoxDecoration(
-            color: (isSelected ? palette.textOnSelected : palette.textMuted)
-                .withValues(alpha: 0.65),
-            borderRadius: BorderRadius.circular(2),
-          ),
-        );
-      default:
-        return Text(
-          label,
-          style: (palette.keyTextStyle ?? const TextStyle()).copyWith(
-            color: color,
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.15,
-          ),
-        );
-    }
-  }
-}
-
-/// The keyboard key's list of styles, with a check on the one in use.
-class _StylePicker extends StatelessWidget {
-  final int focusedIndex;
-  final KeyboardStyle current;
-  final _KeyboardPalette palette;
-  final ValueChanged<KeyboardStyle> onPicked;
-
-  const _StylePicker({
-    required this.focusedIndex,
-    required this.current,
-    required this.palette,
-    required this.onPicked,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 184,
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        // Solid, so the keys under the list never show through it.
-        color: Color.alphaBlend(palette.panel, Colors.black),
-        borderRadius: palette.panelRadius,
-        border: Border.fromBorderSide(palette.panelBorder),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.4),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 4,
-        children: [
-          for (final style in KeyboardStyle.values)
-            GestureDetector(
-              onTap: () => onPicked(style),
-              child: _buildRow(style, style.index == focusedIndex),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRow(KeyboardStyle style, bool isFocused) {
-    final color = isFocused ? palette.textOnSelected : palette.textPrimary;
-    return Container(
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: isFocused ? palette.selectedKey : Colors.transparent,
-        borderRadius: palette.chipRadius,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              CustomKeyboard.strings.styleName(style),
-              style: TextStyle(
-                color: color,
-                fontSize: 15,
-                fontWeight: isFocused ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-          ),
-          if (style == current) Icon(Icons.check_rounded, size: 18, color: color),
-        ],
-      ),
-    );
   }
 }
 
@@ -2060,9 +1447,9 @@ class _AlternateCharacterPopup extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       decoration: BoxDecoration(
-        color: palette.panel,
-        borderRadius: palette.panelRadius,
-        border: Border.fromBorderSide(palette.panelBorder),
+        color: _KeyboardPalette.panel,
+        borderRadius: _KeyboardPalette.panelRadius,
+        border: Border.fromBorderSide(_KeyboardPalette.panelBorder),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.4),
@@ -2085,13 +1472,8 @@ class _AlternateCharacterPopup extends StatelessWidget {
                 right: index < options.length - 1 ? 6 : 0,
               ),
               decoration: BoxDecoration(
-                color: isSelected ? palette.selectedKey : palette.idleKey,
-                borderRadius: palette.chipRadius,
-                border: Border.fromBorderSide(
-                  isSelected
-                      ? palette.selectedKeyBorder
-                      : palette.idleKeyBorder,
-                ),
+                color: isSelected ? palette.selectedKey : _KeyboardPalette.idleKey,
+                borderRadius: _KeyboardPalette.chipRadius,
               ),
               child: Center(
                 child: Text(
@@ -2099,7 +1481,7 @@ class _AlternateCharacterPopup extends StatelessWidget {
                   style: TextStyle(
                     color: isSelected
                         ? palette.textOnSelected
-                        : palette.textMuted,
+                        : _KeyboardPalette.textMuted,
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
                   ),
@@ -2113,58 +1495,38 @@ class _AlternateCharacterPopup extends StatelessWidget {
   }
 }
 
+/// The keyboard's colors. Only those that follow the theme's accent vary.
 class _KeyboardPalette {
-  final Color panel;
-  final BorderSide panelBorder;
-  final BorderRadius panelRadius;
-  final Color idleKey;
-  final BorderSide idleKeyBorder;
-  final Color selectedKey;
-  final BorderSide selectedKeyBorder;
-  final Color textPrimary;
-  final Color textMuted;
-  final Color textOnSelected;
-  final Color chipBackground;
-  final BorderSide chipBorder;
-  final BorderRadius chipRadius;
-  final List<BoxShadow> focusGlow;
+  static const scrim = Color(0x8C040508);
+  static const panel = Color(0xF70B0C10);
+  static const panelBorder = BorderSide(color: Color(0x12FFFFFF));
+  static final panelRadius = BorderRadius.circular(14);
+  static const idleKey = Color(0x0FFFFFFF);
+  static const functionKey = Color(0x0DFFFFFF);
+  static const textPrimary = Color(0xD1FFFFFF);
+  static const textMuted = Color(0x73FFFFFF);
+  static final chipRadius = BorderRadius.circular(10);
+
   final Color accent;
-  final TextStyle? keyTextStyle;
-  final Color scrim;
-  final Color functionKey;
   final Color accentText;
-  final double keyHeight;
-  final double rowGap;
-  final BorderRadius keyRadius;
-  final double selectedScale;
-  final bool glass;
+  final Color textOnSelected;
 
   const _KeyboardPalette({
-    this.scrim = Colors.transparent,
-    required this.functionKey,
-    required this.accentText,
-    this.keyHeight = 40,
-    this.rowGap = 4,
-    this.keyRadius = BorderRadius.zero,
-    this.selectedScale = 1,
-    this.glass = false,
-    required this.panel,
-    required this.panelBorder,
-    required this.panelRadius,
-    required this.idleKey,
-    required this.idleKeyBorder,
-    required this.selectedKey,
-    required this.selectedKeyBorder,
-    required this.textPrimary,
-    required this.textMuted,
-    required this.textOnSelected,
-    required this.chipBackground,
-    required this.chipBorder,
-    required this.chipRadius,
-    required this.focusGlow,
     required this.accent,
-    required this.keyTextStyle,
+    required this.accentText,
+    required this.textOnSelected,
   });
+
+  Color get selectedKey => accent;
+
+  List<BoxShadow> get focusGlow => [
+    BoxShadow(color: accent.withValues(alpha: 0.18), spreadRadius: 5),
+    BoxShadow(
+      color: accent.withValues(alpha: 0.28),
+      blurRadius: 30,
+      offset: const Offset(0, 12),
+    ),
+  ];
 }
 
 const _okCap = Text(
@@ -2175,6 +1537,36 @@ const _okCap = Text(
     fontWeight: FontWeight.w600,
   ),
 );
+
+/// Scrolls its row to keep the chip under focus in view.
+class _RevealWhenSelected extends StatefulWidget {
+  final bool selected;
+  final Widget child;
+
+  const _RevealWhenSelected({required this.selected, required this.child});
+
+  @override
+  State<_RevealWhenSelected> createState() => _RevealWhenSelectedState();
+}
+
+class _RevealWhenSelectedState extends State<_RevealWhenSelected> {
+  @override
+  void didUpdateWidget(_RevealWhenSelected oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.selected || oldWidget.selected) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(
+        context,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 120),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
 
 /// A remote button drawn as a small keycap, followed by what it does.
 class _KeyHint extends StatelessWidget {
@@ -2208,9 +1600,9 @@ class _KeyHint extends StatelessWidget {
   }
 }
 
-/// The docked keyboard: an echo of the text, the suggestions, and the keys
+/// What the keyboard draws: an echo of the text, the suggestions, and the keys
 /// split into a mode rail, a capless character grid and two tall actions.
-class _DockedKeyboard extends StatelessWidget {
+class _KeyboardView extends StatelessWidget {
   static const double _cell = 52;
   static const double _row = 48;
   static const double _gap = 4;
@@ -2235,15 +1627,18 @@ class _DockedKeyboard extends StatelessWidget {
   final int alternateIndex;
   final String doneLabel;
   final IconData doneIcon;
-  final int? styleChoice;
+  final String composing;
+  final bool composes;
+  final bool listening;
+  final String? notice;
+  final Widget? phonePage;
   final _KeyboardPalette palette;
   final void Function(int row, int col) onKeyTapped;
   final void Function(int row, int col) onKeyLongPressed;
   final ValueChanged<int> onAlternateTapped;
   final ValueChanged<int> onChipTapped;
-  final ValueChanged<KeyboardStyle> onStylePicked;
 
-  const _DockedKeyboard({
+  const _KeyboardView({
     required this.layout,
     required this.numberPad,
     required this.selectedRow,
@@ -2258,13 +1653,16 @@ class _DockedKeyboard extends StatelessWidget {
     required this.alternateIndex,
     required this.doneLabel,
     required this.doneIcon,
-    required this.styleChoice,
+    required this.composing,
+    required this.composes,
+    required this.listening,
+    required this.notice,
+    required this.phonePage,
     required this.palette,
     required this.onKeyTapped,
     required this.onKeyLongPressed,
     required this.onAlternateTapped,
     required this.onChipTapped,
-    required this.onStylePicked,
   });
 
   String? get _selectedKey =>
@@ -2286,7 +1684,24 @@ class _DockedKeyboard extends StatelessWidget {
                 Expanded(child: _buildEcho()),
                 if (!numberPad) ...[
                   const SizedBox(width: 16),
-                  _KeyHint(cap: _okCap, label: strings.holdForAccents),
+                  if (listening || notice != null)
+                    // Some messages are a whole sentence, which wraps rather
+                    // than cover the text.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 380),
+                      child: Text(
+                        listening ? strings.listening : notice!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          color: palette.accentText,
+                          fontSize: 13,
+                        ),
+                      ),
+                    )
+                  else
+                    _KeyHint(cap: _okCap, label: strings.holdForAccents),
                   const SizedBox(width: 16),
                   _KeyHint(
                     cap: const Icon(
@@ -2300,12 +1715,24 @@ class _DockedKeyboard extends StatelessWidget {
               ],
             ),
           ),
-          if (chips.isNotEmpty) ...[
+          // Chinese brings its candidates and takes them away with every word,
+          // so their row stays rather than moving the keys each time.
+          if (chips.isNotEmpty || composes) ...[
             const SizedBox(height: 10),
-            SizedBox(height: 28, child: _buildSuggestions()),
+            SizedBox(height: 32, child: _buildSuggestions()),
           ],
           const SizedBox(height: 16),
-          numberPad ? _buildPad() : _buildKeys(),
+          if (phonePage != null)
+            // Keyed because the suggestions above come and go with the text the
+            // phone sends, and rebuilding the page would drop the phone.
+            SizedBox(
+              key: const ValueKey('phonePage'),
+              width: _width,
+              height: layout.length * _row + (layout.length - 1) * _rowGap,
+              child: phonePage,
+            )
+          else
+            numberPad ? _buildPad() : _buildKeys(),
         ],
       ),
     );
@@ -2315,7 +1742,10 @@ class _DockedKeyboard extends StatelessWidget {
     final shown = obscureText ? '•' * text.length : text;
     final split = cursor.clamp(0, shown.length);
     var ghost = '';
-    if (!obscureText && text.isNotEmpty && cursor >= text.length) {
+    if (!obscureText &&
+        composing.isEmpty &&
+        text.isNotEmpty &&
+        cursor >= text.length) {
       final typed = text.toLowerCase();
       // Only a suggestion that replaces the text can finish it, helpers like
       // https:// are added on instead.
@@ -2340,6 +1770,16 @@ class _DockedKeyboard extends StatelessWidget {
           TextSpan(
             children: [
               TextSpan(text: shown.substring(0, split)),
+              if (composing.isNotEmpty)
+                TextSpan(
+                  text: composing,
+                  style: TextStyle(
+                    color: palette.accentText,
+                    decoration: TextDecoration.underline,
+                    decorationColor: palette.accent,
+                    decorationThickness: 1,
+                  ),
+                ),
               WidgetSpan(
                 alignment: PlaceholderAlignment.middle,
                 child: Container(
@@ -2372,53 +1812,72 @@ class _DockedKeyboard extends StatelessWidget {
 
   Widget _buildSuggestions() {
     final typed = text.trim().toLowerCase();
-    return ListView.separated(
+    return SingleChildScrollView(
+      // New letters bring new candidates, best first, so start from there.
+      key: ValueKey(composing),
       scrollDirection: Axis.horizontal,
-      itemCount: chips.length,
-      separatorBuilder: (_, _) => const SizedBox(width: 4),
-      itemBuilder: (context, index) {
-        final label = chips[index].label;
-        final isSelected = selectedRow < 0 && selectedChip == index;
-        final matched =
-            typed.isNotEmpty && label.toLowerCase().startsWith(typed)
-            ? typed.length
-            : 0;
-        return GestureDetector(
-          onTap: () => onChipTapped(index),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 90),
-            curve: Curves.easeOut,
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: isSelected ? palette.selectedKey : Colors.transparent,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: label.substring(0, matched),
-                    style: TextStyle(
-                      color: isSelected
-                          ? palette.textOnSelected
-                          : const Color(0xF2FFFFFF),
-                      fontWeight: FontWeight.w600,
-                    ),
+      child: Row(
+        spacing: 4,
+        children: [
+          for (var i = 0; i < chips.length; i++) _buildSuggestion(i, typed),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSuggestion(int index, String typed) {
+    final label = chips[index].label;
+    final isSelected = selectedRow < 0 && selectedChip == index;
+    final matched =
+        composing.isEmpty &&
+            typed.isNotEmpty &&
+            label.toLowerCase().startsWith(typed)
+        ? typed.length
+        : 0;
+    // OK on space picks the first candidate, so it stands out.
+    final isNext = composing.isNotEmpty && index == 0;
+    return _RevealWhenSelected(
+      selected: isSelected,
+      child: GestureDetector(
+        onTap: () => onChipTapped(index),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 90),
+          curve: Curves.easeOut,
+          height: 32,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: isSelected ? palette.selectedKey : Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: label.substring(0, matched),
+                  style: TextStyle(
+                    color: isSelected
+                        ? palette.textOnSelected
+                        : const Color(0xF2FFFFFF),
+                    fontWeight: FontWeight.w600,
                   ),
-                  TextSpan(text: label.substring(matched)),
-                ],
-              ),
-              style: TextStyle(
-                color: isSelected
-                    ? palette.textOnSelected
-                    : const Color(0x80FFFFFF),
-                fontSize: 15,
-              ),
+                ),
+                TextSpan(text: label.substring(matched)),
+              ],
+            ),
+            style: TextStyle(
+              color: isSelected
+                  ? palette.textOnSelected
+                  : isNext
+                  ? palette.accentText
+                  : composing.isEmpty
+                  ? const Color(0x80FFFFFF)
+                  : const Color(0xD1FFFFFF),
+              fontSize: composing.isEmpty ? 15 : 20,
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -2518,7 +1977,7 @@ class _DockedKeyboard extends StatelessWidget {
     if (key == activeMode) {
       fill = const Color(0x12FFFFFF);
     } else if (key == 'BACKSPACE' && !numberPad) {
-      fill = palette.functionKey;
+      fill = _KeyboardPalette.functionKey;
     } else if (key == 'DONE' && !numberPad) {
       fill = palette.accent.withValues(alpha: 0.14);
       border = Border.all(color: palette.accent.withValues(alpha: 0.38));
@@ -2575,18 +2034,6 @@ class _DockedKeyboard extends StatelessWidget {
                 onOptionTapped: onAlternateTapped,
               ),
             ),
-          // The rail sits at the left edge, so the picker grows rightward.
-          if (key == 'IME' && styleChoice != null)
-            Positioned(
-              left: 0,
-              bottom: height + 6,
-              child: _StylePicker(
-                focusedIndex: styleChoice!,
-                current: KeyboardStyle.docked,
-                palette: palette,
-                onPicked: onStylePicked,
-              ),
-            ),
         ],
       ),
     );
@@ -2617,7 +2064,7 @@ class _DockedKeyboard extends StatelessWidget {
       return Text(
         label,
         style: TextStyle(
-          color: tone(active ? Colors.white : palette.textMuted),
+          color: tone(active ? Colors.white : _KeyboardPalette.textMuted),
           fontSize: 14,
           fontWeight: active || isSelected ? FontWeight.w600 : FontWeight.w500,
           letterSpacing: 0.3,
@@ -2632,17 +2079,37 @@ class _DockedKeyboard extends StatelessWidget {
         return railLabel('ABC');
       case 'MODE_NUM':
         return railLabel('123');
-      case 'IME':
+      case 'LANG':
+        TextSpan side(String label, {required bool on}) => TextSpan(
+          text: label,
+          style: TextStyle(
+            color: tone(on ? Colors.white : _KeyboardPalette.textMuted),
+            fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+            fontSize: on ? 17 : 13,
+          ),
+        );
+        return Text.rich(
+          TextSpan(
+            children: [
+              side('中', on: composes),
+              side(' / ', on: false),
+              side('英', on: !composes),
+            ],
+          ),
+        );
+      case 'PHONE':
+        return Icon(Icons.qr_code_2_rounded, size: 22, color: tone(iconColor));
+      case 'MIC':
         return Icon(
-          Icons.keyboard_alt_outlined,
+          listening ? Icons.mic_rounded : Icons.mic_none_rounded,
           size: 22,
-          color: tone(palette.textMuted),
+          color: tone(listening ? palette.accentText : iconColor),
         );
       case 'SPACE':
         return Text(
           strings.space,
           style: TextStyle(
-            color: tone(palette.textMuted),
+            color: tone(_KeyboardPalette.textMuted),
             fontSize: 13,
             letterSpacing: 0.4,
           ),
@@ -2666,7 +2133,7 @@ class _DockedKeyboard extends StatelessWidget {
         return Text(
           key,
           style: TextStyle(
-            color: tone(palette.textPrimary),
+            color: tone(_KeyboardPalette.textPrimary),
             fontSize: 21,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
           ),

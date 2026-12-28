@@ -82,6 +82,7 @@ import 'package:moonfin_design/moonfin_design.dart';
 import 'util/focus/key_event_utils.dart';
 import 'util/focus/gamepad/gamepad_navigation_scope.dart';
 import 'util/focus/gamepad/gamepad_key_synthesizer.dart';
+import 'ui/util/tv_keyboard_inputs.dart';
 import 'util/focus/open_popup.dart';
 import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 
@@ -103,8 +104,7 @@ class _MoonfinAppState extends State<MoonfinApp> {
   void initState() {
     super.initState();
     _prefs = GetIt.instance<UserPreferences>();
-    CustomKeyboard.onStylePicked = (style) =>
-        _prefs.set(UserPreferences.keyboardStyle, style);
+    unawaited(setUpTvKeyboard());
     _themeController = AppThemeController.fromPreferences(_prefs);
     attachPreviewBridge(_themeController);
     _lastResolvedLocale = _resolveLocale();
@@ -313,10 +313,7 @@ class _MoonfinAppState extends State<MoonfinApp> {
                   done: l10n.done,
                   holdForAccents: l10n.keyboardHoldForAccents,
                   close: l10n.keyboardClose,
-                  nativeStyle: l10n.keyboardStyleNative,
-                  classicStyle: l10n.keyboardStyleClassic,
-                  glassStyle: l10n.keyboardStyleGlass,
-                  dockedStyle: l10n.keyboardStyleDocked,
+                  listening: l10n.keyboardListening,
                 );
 
                 var path =

@@ -1,10 +1,8 @@
 import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:get_it/get_it.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 
-import '../../preference/user_preferences.dart';
 import '../../util/focus/dpad_keys.dart';
 import '../../util/platform_detection.dart';
 
@@ -16,6 +14,10 @@ class CredentialField extends StatefulWidget {
   final String label;
   final bool enabled;
   final bool isPassword;
+
+  /// What the TV keyboard takes the field for, when it isn't a name or a
+  /// password.
+  final InputPurpose? inputPurpose;
   final FocusNode? up;
   final FocusNode? down;
   final VoidCallback? onSubmitted;
@@ -28,6 +30,7 @@ class CredentialField extends StatefulWidget {
     required this.label,
     this.enabled = true,
     this.isPassword = false,
+    this.inputPurpose,
     this.up,
     this.down,
     this.onSubmitted,
@@ -116,12 +119,11 @@ class _CredentialFieldState extends State<CredentialField> {
             key: _tvFieldKey,
             controller: widget.controller,
             isFocused: focused,
-            inputPurpose: widget.isPassword
-                ? InputPurpose.password
-                : InputPurpose.username,
-            keyboardStyle: GetIt.instance<UserPreferences>().get(
-              UserPreferences.keyboardStyle,
-            ),
+            inputPurpose:
+                widget.inputPurpose ??
+                (widget.isPassword
+                    ? InputPurpose.password
+                    : InputPurpose.username),
             hint: widget.label,
             filled: true,
             fillColor: focused

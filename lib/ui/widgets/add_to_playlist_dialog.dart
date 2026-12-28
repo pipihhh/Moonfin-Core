@@ -7,7 +7,6 @@ import 'package:server_core/server_core.dart';
 import '../../data/services/item_membership_service.dart';
 import '../../data/services/media_server_client_factory.dart';
 import '../../l10n/app_localizations.dart';
-import '../../preference/user_preferences.dart';
 import '../../util/focus/dpad_keys.dart';
 import '../../util/platform_detection.dart';
 import 'focusable_dialog_row.dart';
@@ -143,9 +142,6 @@ class _AddToPlaylistDialogState extends State<AddToPlaylistDialog> {
         final hintStyle = TextStyle(
           color: AppColorScheme.onSurface.withValues(alpha: 0.4),
         );
-        final keyboardStyle = GetIt.instance<UserPreferences>().get(
-          UserPreferences.keyboardStyle,
-        );
         return Dialog(
           backgroundColor: Colors.transparent,
           insetPadding: const EdgeInsets.symmetric(
@@ -206,7 +202,6 @@ class _AddToPlaylistDialogState extends State<AddToPlaylistDialog> {
                             isFocused: _nameFocusNode.hasFocus,
                             inputPurpose: InputPurpose.text,
                             keyboardType: KeyboardType.alphabetic,
-                            keyboardStyle: keyboardStyle,
                             hint: hint,
                             filled: true,
                             fillColor: fillColor,

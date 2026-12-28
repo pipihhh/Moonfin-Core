@@ -6,7 +6,6 @@ import 'package:server_core/server_core.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../util/error_message.dart';
-import '../../preference/user_preferences.dart';
 import '../../util/focus/dpad_keys.dart';
 import '../../util/home_refresh_helper.dart';
 import '../../util/platform_detection.dart';
@@ -92,7 +91,6 @@ class _IdentifyDialogState extends State<IdentifyDialog> {
 
   late final AdminItemsApi _adminApi;
   late final ItemsApi _itemsApi;
-  late final UserPreferences _prefs;
 
   bool _loadingItem = false;
   String? _loadError;
@@ -138,7 +136,6 @@ class _IdentifyDialogState extends State<IdentifyDialog> {
     final client = GetIt.instance<MediaServerClient>();
     _adminApi = client.adminItemsApi;
     _itemsApi = client.itemsApi;
-    _prefs = GetIt.instance<UserPreferences>();
 
     _targetItemId = widget.itemId;
     final itemType = widget.itemType?.trim();
@@ -782,9 +779,11 @@ class _IdentifyDialogState extends State<IdentifyDialog> {
   /// The form rows in d-pad order. Position matters because the focus nodes are
   /// keyed off it.
   List<_IdentifyField> _searchFields(AppLocalizations l10n) => [
-        _IdentifyField(l10n.name, _nameController, _refName),
+        _IdentifyField(l10n.name, _nameController, _refName,
+            inputPurpose: InputPurpose.text),
         _IdentifyField(l10n.adminLabelYear, _yearController, _refYear,
-            keyboardType: TextInputType.number),
+            keyboardType: TextInputType.number,
+            inputPurpose: InputPurpose.numeric),
         for (final field in _idFields)
           _IdentifyField(
             externalIdLabel(l10n, field.name, field.type),
@@ -950,8 +949,6 @@ class _IdentifyDialogState extends State<IdentifyDialog> {
                     child: ListenableBuilder(
                       listenable: fieldFocusNode,
                       builder: (ctx, _) {
-                        final keyboardStyle =
-                            _prefs.get(UserPreferences.keyboardStyle);
                         return GestureDetector(
                           onTap: () {
                             if (!fieldFocusNode.hasFocus) {
@@ -963,11 +960,10 @@ class _IdentifyDialogState extends State<IdentifyDialog> {
                             key: tvFieldKey,
                             controller: controller,
                             isFocused: fieldFocusNode.hasFocus,
-                            inputPurpose: InputPurpose.text,
+                            inputPurpose: field.inputPurpose,
                             keyboardType: keyboardType == TextInputType.number
                                 ? KeyboardType.numeric
                                 : KeyboardType.alphabetic,
-                            keyboardStyle: keyboardStyle,
                             hint: label,
                             filled: true,
                             fillColor: theme.colorScheme.surfaceContainerHighest
@@ -1279,11 +1275,16 @@ class _IdentifyField {
   final String? reference;
   final TextInputType? keyboardType;
 
+  /// What the TV keyboard takes the field for. Ids such as tt1234567 are Latin
+  /// letters and digits, which the username purpose starts on.
+  final InputPurpose inputPurpose;
+
   const _IdentifyField(
     this.label,
     this.controller,
     this.reference, {
     this.keyboardType,
+    this.inputPurpose = InputPurpose.username,
   });
 }
 

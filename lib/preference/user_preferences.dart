@@ -2,8 +2,6 @@ import 'dart:ui' as ui;
 import 'dart:convert';
 import 'dart:async';
 
-import 'package:custom_tv_text_field/custom_tv_text_field.dart'
-    show KeyboardStyle;
 import 'package:flutter/foundation.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:server_core/server_core.dart' hide ImageType;
@@ -177,7 +175,6 @@ class UserPreferences extends ChangeNotifier {
     _enforceMediaQueuingAlwaysOn();
     _seedClockFormatFromSystem();
     _migrateScreensaverPreferences();
-    _migrateSystemImePreference();
     _skipTvDownloadCarryOnFreshInstall();
     seedHideDescriptionTogglesFromLegacy();
   }
@@ -414,17 +411,6 @@ class UserPreferences extends ChangeNotifier {
         _store.set(movement, ScreensaverMovement.fast);
       }
     }
-  }
-
-  // Prefer System Keyboard became the Native keyboard style. Only an explicit
-  // on carries over, everyone else gets the new default.
-  void _migrateSystemImePreference() {
-    final legacy = getEffectivePreference(_legacyPreferSystemIme);
-    final style = getEffectivePreference(keyboardStyle);
-    if (_store.containsKey(style.key) || !_store.containsKey(legacy.key)) {
-      return;
-    }
-    if (_store.get(legacy)) _store.set(style, KeyboardStyle.native);
   }
 
   /// Carries the old single switch into the Movie and Episode toggles that
@@ -777,8 +763,6 @@ class UserPreferences extends ChangeNotifier {
     'pref_use_24_hour_clock',
     'pref_date_format',
     'pref_clock_behavior',
-    'pref_prefer_system_ime_keyboard',
-    'pref_keyboard_style',
     'pref_audio_language',
     'pref_fallback_audio_language',
     'pref_prefer_default_audio_track',
@@ -2101,21 +2085,6 @@ class UserPreferences extends ChangeNotifier {
     key: 'focus_color',
     defaultValue: AppTheme.white,
     values: AppTheme.values,
-  );
-
-  /// Phones and desktops keep their own keyboard by default, every TV starts
-  /// on Docked.
-  static final keyboardStyle = EnumPreference(
-    key: 'pref_keyboard_style',
-    defaultValue: PlatformDetection.useMobileUi || PlatformDetection.isDesktop
-        ? KeyboardStyle.native
-        : KeyboardStyle.docked,
-    values: KeyboardStyle.values,
-  );
-
-  static final _legacyPreferSystemIme = Preference(
-    key: 'pref_prefer_system_ime_keyboard',
-    defaultValue: false,
   );
 
   /// Whether a game controller drives the app UI. Belongs to the device rather than the account,

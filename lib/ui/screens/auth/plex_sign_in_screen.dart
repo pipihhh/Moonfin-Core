@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:custom_tv_text_field/custom_tv_text_field.dart'
+    show InputPurpose;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:get_it/get_it.dart';
@@ -576,6 +578,10 @@ class _PasswordFormState extends State<_PasswordForm> {
             controller: _code,
             focusNode: _codeFocus,
             label: l10n.plexVerificationCode,
+            // A one-time code stays off the phone page, as a password does. The
+            // keyboard still shows it, and keeps letters for codes that have
+            // them.
+            inputPurpose: InputPurpose.password,
             enabled: !_busy,
             up: _passwordFocus,
             onSubmitted: _signIn,

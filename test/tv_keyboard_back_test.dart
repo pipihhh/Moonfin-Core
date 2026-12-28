@@ -32,13 +32,14 @@ void main() {
     addTearDown(controller.dispose);
     final key = GlobalKey<CustomTVTextFieldState>();
     var submitted = 0;
+    CustomTVTextField.usesSystemKeyboard = () => true;
+    addTearDown(() => CustomTVTextField.usesSystemKeyboard = () => false);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: CustomTVTextField(
             key: key,
             controller: controller,
-            keyboardStyle: KeyboardStyle.native,
             popParentOnKeyboardClose: false,
             onFieldSubmitted: (_) => submitted++,
           ),
@@ -132,5 +133,41 @@ void main() {
     await _settle(tester);
 
     expect(CustomTVTextField.closeTopKeyboard(), isFalse);
+  });
+
+  testWidgets('back closes the phone page, then the keyboard', (tester) async {
+    CustomKeyboard.phonePageBuilder =
+        (context, {required text, required onText, required onSubmit}) =>
+            const Text('phone page');
+    addTearDown(CustomKeyboard.resetInputs);
+    final controller = TextEditingController(text: 'dune');
+    addTearDown(controller.dispose);
+    final fieldKey = GlobalKey<CustomTVTextFieldState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomTVTextField(
+            key: fieldKey,
+            controller: controller,
+            popParentOnKeyboardClose: false,
+          ),
+        ),
+      ),
+    );
+    fieldKey.currentState!.openKeyboard();
+    await _settle(tester);
+    await tester.tap(find.byIcon(Icons.qr_code_2_rounded));
+    await tester.pump();
+    expect(find.text('phone page'), findsOneWidget);
+
+    expect(CustomTVTextField.closeTopKeyboard(), isTrue);
+    await _settle(tester);
+    expect(find.text('phone page'), findsNothing);
+    expect(find.byType(CustomKeyboard), findsOneWidget);
+
+    expect(CustomTVTextField.closeTopKeyboard(), isTrue);
+    await _settle(tester);
+    expect(find.byType(CustomKeyboard), findsNothing);
+    expect(controller.text, 'dune');
   });
 }

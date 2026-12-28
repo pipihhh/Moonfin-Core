@@ -1,9 +1,11 @@
+import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 import 'package:flutter/material.dart';
 
 import '../../../data/models/reader_settings.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../util/platform_detection.dart';
 import '../adaptive/sf_symbol.dart';
+import '../tv_text_field.dart';
 import 'reader_chrome_bar.dart';
 
 /// The search field under the reader's top bar, with the match count and
@@ -124,6 +126,39 @@ class _ReaderSearchBarState extends State<ReaderSearchBar> {
     });
   }
 
+  Widget _searchField(Color accent) {
+    final colors = widget.colors;
+    final hint = AppLocalizations.of(context).readerSearchInDocument;
+    final icon = AdaptiveIcon(Icons.search, color: accent, size: 20);
+    if (PlatformDetection.isTV) {
+      return TvTextField(
+        controller: widget.controller,
+        focusNode: _field,
+        inputPurpose: InputPurpose.search,
+        hint: hint,
+        textColor: colors.foreground,
+        prefixIcon: icon,
+        onChanged: widget.onChanged,
+        onSubmitted: _submit,
+      );
+    }
+    return TextField(
+      controller: widget.controller,
+      focusNode: _field,
+      style: TextStyle(color: colors.foreground),
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: hint,
+        hintStyle: TextStyle(color: colors.foreground.withValues(alpha: 0.5)),
+        prefixIcon: icon,
+        border: const OutlineInputBorder(),
+      ),
+      onChanged: widget.onChanged,
+      onSubmitted: _submit,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = widget.colors;
@@ -135,29 +170,7 @@ class _ReaderSearchBarState extends State<ReaderSearchBar> {
         padding: const EdgeInsets.fromLTRB(12, 4, 8, 8),
         child: Row(
           children: [
-            Expanded(
-              child: TextField(
-                controller: widget.controller,
-                focusNode: _field,
-                style: TextStyle(color: colors.foreground),
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: AppLocalizations.of(context).readerSearchInDocument,
-                  hintStyle: TextStyle(
-                    color: colors.foreground.withValues(alpha: 0.5),
-                  ),
-                  prefixIcon: AdaptiveIcon(
-                    Icons.search,
-                    color: accent,
-                    size: 20,
-                  ),
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: widget.onChanged,
-                onSubmitted: _submit,
-              ),
-            ),
+            Expanded(child: _searchField(accent)),
             if (widget.busy)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),

@@ -178,11 +178,7 @@ class PreviewScenes {
     // The screen's own entry transition, so the editor hears of it once the
     // screen is up.
     await Future<void>.delayed(const Duration(milliseconds: 400));
-    // The native style is the TV's own keyboard, which a browser can't show.
-    if (scene == 'search' &&
-        PlatformDetection.isTV &&
-        GetIt.instance<UserPreferences>().get(UserPreferences.keyboardStyle) !=
-            KeyboardStyle.native) {
+    if (scene == 'search' && PlatformDetection.isTV) {
       _openTvKeyboard(router);
     }
   }

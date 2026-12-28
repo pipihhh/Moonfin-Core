@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:archive/archive.dart';
 import 'package:archive_extract/archive_extract.dart';
+import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -49,6 +50,7 @@ import '../../widgets/reader/reader_chrome_bar.dart';
 import '../../widgets/reader/reader_contents_hub.dart';
 import '../../widgets/reader/reader_search_bar.dart';
 import '../../widgets/reader/reader_settings_sheet.dart';
+import '../../widgets/tv_text_field.dart';
 
 class BookReaderScreen extends StatefulWidget {
   final String itemId;
@@ -1804,17 +1806,40 @@ class _BookReaderScreenState extends State<BookReaderScreen>
       context: context,
       builder: (context) => AlertDialog(
         title: Text(l10n.passwordRequired),
-        content: TextField(
-          controller: field,
-          autofocus: true,
-          obscureText: true,
-          decoration: InputDecoration(
-            labelText: l10n.password,
-            errorText: wrong ? l10n.readerPdfWrongPassword : null,
-            errorMaxLines: 3,
-          ),
-          onSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
+        content: PlatformDetection.isTV
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TvTextField(
+                    controller: field,
+                    autofocus: true,
+                    inputPurpose: InputPurpose.password,
+                    hint: l10n.password,
+                    onSubmitted: (value) => Navigator.of(context).pop(value),
+                  ),
+                  if (wrong) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      l10n.readerPdfWrongPassword,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
+                ],
+              )
+            : TextField(
+                controller: field,
+                autofocus: true,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: l10n.password,
+                  errorText: wrong ? l10n.readerPdfWrongPassword : null,
+                  errorMaxLines: 3,
+                ),
+                onSubmitted: (value) => Navigator.of(context).pop(value),
+              ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),

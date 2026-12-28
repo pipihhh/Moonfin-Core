@@ -115,7 +115,6 @@ class _LocalSearchFieldState extends State<LocalSearchField> {
           controller: widget.controller,
           isFocused: hasFocus,
           inputPurpose: InputPurpose.search,
-          keyboardStyle: _prefs.get(UserPreferences.keyboardStyle),
           popParentOnKeyboardClose: false,
           hint: effectiveHint,
           prefixIcon: Icon(Icons.search, color: foreground),

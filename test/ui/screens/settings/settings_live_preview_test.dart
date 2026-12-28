@@ -237,14 +237,6 @@ void main() {
 
     controller.showScene(SettingsPreviewScene.details);
     expect(controller.scene, SettingsPreviewScene.details);
-
-    controller.focus(
-      const SettingsPreviewEntry(
-        title: 'Keyboard Style',
-        prefKey: 'pref_keyboard_style',
-      ),
-    );
-    expect(controller.scene, SettingsPreviewScene.search);
   });
 
   group('focus moves', () {
@@ -1120,11 +1112,8 @@ void main() {
         }
       }
       if (layout == InterfaceLayout.tv) {
-        for (final style in KeyboardStyle.values) {
-          controller.tryValue('pref_keyboard_style', style);
-          controller.showScene(SettingsPreviewScene.search);
-          await pump();
-        }
+        controller.showScene(SettingsPreviewScene.search);
+        await pump();
       }
       debugDefaultTargetPlatformOverride = null;
     });
@@ -3018,14 +3007,48 @@ void main() {
       await pump();
       expect(laidOutAt, findsOneWidget, reason: '$style');
     }
-    for (final style in KeyboardStyle.values) {
-      controller
-        ..tryValue('pref_keyboard_style', style)
-        ..showScene(SettingsPreviewScene.search);
-      await pump();
-      expect(laidOutAt, findsOneWidget, reason: '$style');
-    }
+    controller.showScene(SettingsPreviewScene.search);
+    await pump();
+    expect(laidOutAt, findsOneWidget);
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('the search keyboard preview cannot start the phone page or '
+      'the microphone', (tester) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    SetupPreviewData.debugOverride = ValueNotifier(_fakeItems());
+    final voice = _CountingVoice();
+    var phonePages = 0;
+    CustomKeyboard.voice = voice;
+    CustomKeyboard.phonePageBuilder =
+        (context, {required text, required onText, required onSubmit}) {
+          phonePages++;
+          return const SizedBox();
+        };
+    addTearDown(CustomKeyboard.resetInputs);
+    final controller = SettingsPreviewController()
+      ..showScene(SettingsPreviewScene.search);
+
+    await tester.pumpWidget(
+      host(
+        controller,
+        const SizedBox(width: 960, height: 600, child: SettingsLivePreview()),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byIcon(Icons.qr_code_2_rounded), warnIfMissed: false);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(CustomKeyboard),
+        matching: find.byIcon(Icons.mic_none_rounded),
+      ),
+      warnIfMissed: false,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(phonePages, 0);
+    expect(voice.starts, 0);
   });
 
   testWidgets('the sidebar floats over Home and Search keeps its field', (
@@ -3076,11 +3099,9 @@ void main() {
       closeTo(40 * scale, 0.5),
     );
 
-    // The docked keyboard opens under the field rather than in its place, and
-    // its action key searches.
-    controller
-      ..tryValue('pref_keyboard_style', KeyboardStyle.docked)
-      ..showScene(SettingsPreviewScene.search);
+    // The keyboard opens under the field rather than in its place, and its
+    // action key searches.
+    controller.showScene(SettingsPreviewScene.search);
     await pump();
     expect(find.text('Spri'), findsOneWidget);
     expect(
@@ -5417,4 +5438,21 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
   });
+}
+
+class _CountingVoice extends ChangeNotifier implements KeyboardVoice {
+  int starts = 0;
+
+  @override
+  bool get isListening => false;
+
+  @override
+  Future<void> start({
+    required BuildContext context,
+    required ValueChanged<String> onText,
+    required ValueChanged<String> onError,
+  }) async => starts++;
+
+  @override
+  Future<void> stop() async {}
 }

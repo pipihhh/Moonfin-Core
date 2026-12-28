@@ -67,8 +67,7 @@ const _treeScenes = [..._details, 'person'];
 /// scene's options in this order.
 Map<String, PreviewOption> previewOptionsFor(String profile) {
   final mobile = profile == 'mobile';
-  // The on-screen keyboard is a TV's, and a TV player keeps its play buttons
-  // on screen, as the settings offer them.
+  // A TV player keeps its play buttons on screen, as the settings offer them.
   final tv = profile == 'tv';
   return {
     'navbarPosition': PreviewOption(
@@ -156,11 +155,6 @@ Map<String, PreviewOption> previewOptionsFor(String profile) {
       scenes: _details,
     ),
     'homeRowInfoOverlay': const PreviewOption.toggle(scenes: ['home']),
-    if (tv)
-      'keyboardStyle': const PreviewOption(
-        values: ['native', 'classic', 'glass', 'docked'],
-        scenes: ['search'],
-      ),
     'trickplayMode': PreviewOption(
       values: [for (final mode in TrickplayMode.values) mode.name],
       scenes: const ['player'],

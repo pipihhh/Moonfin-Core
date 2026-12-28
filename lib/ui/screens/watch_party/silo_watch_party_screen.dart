@@ -11,7 +11,6 @@ import 'package:server_core/server_core.dart';
 import 'package:server_silo/server_silo.dart';
 
 import '../../../l10n/app_localizations.dart';
-import '../../../preference/user_preferences.dart';
 import '../../../syncplay/syncplay_manager.dart';
 import '../../../util/focus/dpad_keys.dart';
 import '../../../util/platform_detection.dart';
@@ -341,6 +340,7 @@ class _SiloWatchPartyScreenState extends State<SiloWatchPartyScreen> {
         controller: _codeController,
         focusNode: _codeFocus,
         hint: l10n.watchPartyCodeOrLink,
+        inputPurpose: InputPurpose.url,
         capitalize: true,
         onSubmitted: _join,
       );
@@ -1337,6 +1337,7 @@ class _TvAwareField extends StatefulWidget {
     this.icon,
     this.capitalize = false,
     this.numeric = false,
+    this.inputPurpose = InputPurpose.text,
     this.autofocus = false,
     this.onSubmitted,
   });
@@ -1347,6 +1348,7 @@ class _TvAwareField extends StatefulWidget {
   final IconData? icon;
   final bool capitalize;
   final bool numeric;
+  final InputPurpose inputPurpose;
   final bool autofocus;
   final VoidCallback? onSubmitted;
 
@@ -1416,10 +1418,7 @@ class _TvAwareFieldState extends State<_TvAwareField> {
             isFocused: focused,
             inputPurpose: widget.numeric
                 ? InputPurpose.numeric
-                : InputPurpose.text,
-            keyboardStyle: GetIt.instance<UserPreferences>().get(
-              UserPreferences.keyboardStyle,
-            ),
+                : widget.inputPurpose,
             hint: widget.hint,
             textFieldType: widget.numeric
                 ? TextFieldType.number

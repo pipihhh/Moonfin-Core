@@ -178,8 +178,6 @@ void main() {
       isNot(contains('bottom')),
     );
     // Each only where the app has it.
-    expect(options.keys, isNot(contains('keyboardStyle')));
-    expect(previewOptionsFor('tv').keys, contains('keyboardStyle'));
     expect(options.keys, contains('playerTransportPosition'));
     expect(
       previewOptionsFor('tv').keys,

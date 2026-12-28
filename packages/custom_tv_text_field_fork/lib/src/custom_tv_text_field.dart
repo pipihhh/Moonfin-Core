@@ -33,6 +33,10 @@ class CustomTVTextField extends StatefulWidget {
   /// popping the route out from under it.
   static final List<VoidCallback> _openKeyboardCloseHandles = <VoidCallback>[];
 
+  /// Whether fields hand typing to the platform's own keyboard rather than
+  /// the one drawn here. The app answers for the device it's on.
+  static bool Function() usesSystemKeyboard = () => false;
+
   static bool get hasOpenKeyboard => _openKeyboardCloseHandles.isNotEmpty;
 
   /// Closes the most recently opened on-screen keyboard.
@@ -76,7 +80,6 @@ class CustomTVTextField extends StatefulWidget {
   final InputPurpose inputPurpose;
   final KeyboardSuggestionBuilder? suggestionsBuilder;
   final List<String> recentSuggestions;
-  final KeyboardStyle keyboardStyle;
   final int maxLines;
   final bool popParentOnKeyboardClose;
 
@@ -116,7 +119,6 @@ class CustomTVTextField extends StatefulWidget {
     this.inputPurpose = InputPurpose.text,
     this.suggestionsBuilder,
     this.recentSuggestions = const [],
-    this.keyboardStyle = KeyboardStyle.docked,
     this.maxLines = 1,
     this.popParentOnKeyboardClose = true,
   });
@@ -255,7 +257,7 @@ class CustomTVTextFieldState extends State<CustomTVTextField>
   }
 
   void _initController() {
-    _keyboardController = KeyboardController()..style = widget.keyboardStyle;
+    _keyboardController = KeyboardController();
     _keyboardController.setText(widget.controller.text);
     _keyboardController.onTextChanged = (text) => widget.controller.text = text;
     _keyboardController.onKeyboardClosed = (shouldPop) {
@@ -269,7 +271,6 @@ class CustomTVTextFieldState extends State<CustomTVTextField>
       }
       _notifyVisibilityChanged();
     };
-    _keyboardController.onRequestSystemKeyboard = switchToSystemKeyboard;
     _keyboardController.addListener(_onKeyboardStateChanged);
   }
 
@@ -354,20 +355,13 @@ class CustomTVTextFieldState extends State<CustomTVTextField>
         _blinkController.stop();
       }
     }
-
-    if (widget.keyboardStyle != oldWidget.keyboardStyle) {
-      _keyboardController.style = widget.keyboardStyle;
-      if (oldWidget.keyboardStyle == KeyboardStyle.native) {
-        _deactivateSystemIme();
-      }
-    }
   }
 
   void toggleKeyboard() =>
       _keyboardController.isVisible ? closeKeyboard() : openKeyboard();
 
   void openKeyboard() {
-    if (_keyboardController.style == KeyboardStyle.native) {
+    if (CustomTVTextField.usesSystemKeyboard()) {
       _activateSystemIme();
       return;
     }
@@ -408,15 +402,7 @@ class CustomTVTextFieldState extends State<CustomTVTextField>
     _deactivateSystemIme();
   }
 
-  void switchToSystemKeyboard() {
-    _activateSystemIme();
-  }
-
   void _activateSystemIme() {
-    if (_keyboardController.isVisible) {
-      _keyboardController.hide(false);
-    }
-
     _systemInputFocusNode.canRequestFocus = true;
 
     if (!_useSystemImeSession) {

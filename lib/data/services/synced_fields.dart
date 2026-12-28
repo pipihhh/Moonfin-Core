@@ -1,5 +1,3 @@
-import 'package:custom_tv_text_field/custom_tv_text_field.dart'
-    show KeyboardStyle;
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 
 import '../../playback/subtitle_fonts.dart';
@@ -418,7 +416,6 @@ final List<SyncedField> syncedFields = <SyncedField>[
   SyncedField('preferExternalSubtitles', UserPreferences.preferExternalSubtitles, SyncCodec.boolean),
   SyncedField('quickSubtitleToggle', UserPreferences.quickSubtitleToggle, SyncCodec.boolean),
   SyncedField('quickSubtitleToggleToast', UserPreferences.quickSubtitleToggleToast, SyncCodec.boolean),
-  SyncedField('keyboardStyle', UserPreferences.keyboardStyle, SyncCodec.enumName, enumValues: KeyboardStyle.values),
   // Picked by a server admin. A push from the device would overwrite their pick.
   SyncedField('kidsModeShowIds', UserPreferences.kidsModeShowIds, SyncCodec.csvList, receiveOnly: true),
   SyncedField('kidsModeMovieIds', UserPreferences.kidsModeMovieIds, SyncCodec.csvList, receiveOnly: true),

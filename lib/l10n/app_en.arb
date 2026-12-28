@@ -21113,5 +21113,29 @@
     "audioRedetectSubtitle": "Re-run audio detection and reset to the recommended settings.",
     "@audioRedetectSubtitle": {
         "description": "Audio settings: subtitle of the re-detect tile"
+    },
+    "keyboardListening": "Listening…",
+    "@keyboardListening": {
+        "description": "On-screen keyboard: shown while it takes dictation"
+    },
+    "phoneInputTitle": "Type on your phone",
+    "@phoneInputTitle": {
+        "description": "Heading of the TV keyboard's phone page, on the TV and on the phone"
+    },
+    "phoneInputHint": "Scan this code with a phone on the same Wi-Fi. What you type or dictate there appears here.\nPress OK or Back to return to the keyboard.",
+    "@phoneInputHint": {
+        "description": "Instructions next to the QR code on the TV keyboard's phone page"
+    },
+    "phoneInputPlaceholder": "Type here",
+    "@phoneInputPlaceholder": {
+        "description": "Placeholder of the text box on the phone"
+    },
+    "phoneInputClosed": "The TV closed this page. Open it again from the TV's keyboard.",
+    "@phoneInputClosed": {
+        "description": "Shown on the phone and the TV once the TV keyboard's phone page has closed"
+    },
+    "phoneInputFailed": "Couldn't open a page for your phone. Check that this TV is on your home network.",
+    "@phoneInputFailed": {
+        "description": "Shown on the TV when the phone page can't start"
     }
 }

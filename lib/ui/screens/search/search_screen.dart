@@ -34,6 +34,7 @@ import '../../../util/focus/dpad_keys.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../util/error_message.dart';
 import '../../util/search_group_title_localizer.dart';
+import '../../util/voice_input_text.dart';
 import '../../../util/focus/grid_focus_node_mixin.dart';
 import '../../../util/focus/row_focus_coordinator.dart';
 import '../../theme/app_theme_controller.dart';
@@ -581,28 +582,6 @@ class _SearchScreenState extends State<SearchScreen>
     }
   }
 
-  String _voiceLocaleCode(BuildContext context) {
-    final appLocale = Localizations.localeOf(context);
-    final deviceLocale = WidgetsBinding.instance.platformDispatcher.locale;
-    // Recognizers pick their language pack by region, so a bare app language
-    // like en borrows the device's region when the languages match.
-    final locale =
-        (appLocale.countryCode ?? '').isEmpty &&
-            deviceLocale.languageCode == appLocale.languageCode
-        ? deviceLocale
-        : appLocale;
-    final languageCode = locale.languageCode.trim();
-    final countryCode = locale.countryCode?.trim();
-
-    if (languageCode.isEmpty) {
-      return 'en_US';
-    }
-    if (countryCode == null || countryCode.isEmpty) {
-      return languageCode;
-    }
-    return '${languageCode}_$countryCode';
-  }
-
   @override
   void dispose() {
     pageRouteLifecycleObserver.unsubscribe(this);
@@ -640,11 +619,11 @@ class _SearchScreenState extends State<SearchScreen>
     FocusManager.instance.primaryFocus?.unfocus();
 
     final startResult = await _voiceController.startListening(
-      localeCode: _voiceLocaleCode(context),
+      localeCode: voiceLocaleCode(context),
       onText: (text, {required isFinal}) {
         _applyVoiceSearchResult(text, isFinal: isFinal);
       },
-      onError: () => _showVoiceSearchError(_voiceErrorMessage(l10n)),
+      onError: () => _showVoiceSearchError(voiceErrorMessage(_voiceController, l10n)),
     );
 
     if (!mounted) return;
@@ -654,47 +633,16 @@ class _SearchScreenState extends State<SearchScreen>
         return;
       case VoiceSearchStartResult.permissionDeniedPermanently:
         _showVoiceSearchError(
-          _voiceErrorMessage(l10n),
+          voiceErrorMessage(_voiceController, l10n),
           showSettingsAction: true,
         );
         return;
       case VoiceSearchStartResult.permissionDenied:
       case VoiceSearchStartResult.unavailable:
       case VoiceSearchStartResult.failed:
-        _showVoiceSearchError(_voiceErrorMessage(l10n));
+        _showVoiceSearchError(voiceErrorMessage(_voiceController, l10n));
         return;
     }
-  }
-
-  String _voiceErrorMessage(AppLocalizations l10n) {
-    final code = (_voiceController.lastErrorCode ?? '').toLowerCase();
-    if (_voiceController.permissionPermanentlyDenied ||
-        code.contains('permission_permanently_denied')) {
-      return l10n.voiceSearchPermissionPermanentlyDenied;
-    }
-    if (_voiceController.permissionDenied ||
-        code.contains('permission_denied')) {
-      return l10n.voiceSearchPermissionRequired;
-    }
-    if (code.contains('error_no_match')) {
-      return l10n.voiceSearchNoMatch;
-    }
-    if (code.contains('error_speech_timeout')) {
-      return l10n.voiceSearchNoSpeechDetected;
-    }
-    if (code.contains('error_audio')) {
-      return l10n.voiceSearchMicrophoneError;
-    }
-    if (code.contains('error_network')) {
-      return l10n.voiceSearchNeedsInternet;
-    }
-    if (code.contains('error_busy') || code.contains('error_client')) {
-      return l10n.voiceSearchServiceBusy;
-    }
-    if (code == 'speech_unavailable') {
-      return l10n.speechRecognitionUnavailable;
-    }
-    return l10n.voiceSearchUnavailable;
   }
 
   /// Starting voice search takes focus from everything and only a result gives
@@ -1007,9 +955,6 @@ class _SearchScreenState extends State<SearchScreen>
                                 inputPurpose: InputPurpose.search,
                                 suggestionsBuilder: _fetchKeyboardSuggestions,
                                 recentSuggestions: _recentSearches,
-                                keyboardStyle: _userPreferences.get(
-                                  UserPreferences.keyboardStyle,
-                                ),
                                 hint: searchHint,
                                 textStyle: TextStyle(
                                   color: AppColorScheme.onSurface,

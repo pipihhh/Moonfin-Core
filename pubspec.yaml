@@ -177,6 +177,9 @@ dependencies:
   wakelock_plus: ^1.5.2
   volume_controller: ^3.6.1
   web: ^1.1.1
+  # Chinese input for the TV keyboard. See packages/pinyin_ime/README.md.
+  pinyin_ime:
+    path: packages/pinyin_ime
   custom_tv_text_field:
     path: packages/custom_tv_text_field_fork
   speech_to_text: ^7.3.0

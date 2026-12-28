@@ -84,10 +84,10 @@ String settingsPreviewSceneName(
   SettingsPreviewScene.library => l10n.library,
 };
 
-/// The scenes this device has settings for. Keyboard Style is a TV setting,
-/// so only a TV gets the search keyboard, the calendar only shows for someone
-/// the server offers it to, and the library waits on a video, music or book
-/// one.
+/// The scenes this device has settings for. Only a TV draws the app's own
+/// keyboard, so only a TV gets the search scene, the calendar only shows for
+/// someone the server offers it to, and the library waits on a video, music or
+/// book one.
 List<SettingsPreviewScene> get settingsPreviewScenes => [
   SettingsPreviewScene.home,
   SettingsPreviewScene.details,
@@ -2094,9 +2094,7 @@ class _SettingsCalendarPreviewState extends State<SettingsCalendarPreview> {
   }
 }
 
-/// Search with its keyboard open. Classic, Glass and Docked are the app's own
-/// keyboard drawn at the TV's size. Native stands in for the TV's system
-/// keyboard, which the app hands typing to instead.
+/// Search with its keyboard open, the app's own drawn at the TV's size.
 class SettingsSearchPreview extends StatefulWidget {
   const SettingsSearchPreview({super.key});
 
@@ -2105,16 +2103,16 @@ class SettingsSearchPreview extends StatefulWidget {
 }
 
 class _SettingsSearchPreviewState extends State<SettingsSearchPreview> {
-  // One per style, set before the keyboard first listens, since switching a
-  // live controller's style would rebuild the keyboard mid-build.
-  final _keyboards = <KeyboardStyle, KeyboardController>{};
+  static const _query = 'Spri';
+
+  final _keyboard = KeyboardController()
+    ..setText(_query)
+    ..show();
   final _keyboardFocus = FocusNode(debugLabel: 'SettingsSearchPreviewKeys');
 
   @override
   void dispose() {
-    for (final keyboard in _keyboards.values) {
-      keyboard.dispose();
-    }
+    _keyboard.dispose();
     _keyboardFocus.dispose();
     super.dispose();
   }
@@ -2122,15 +2120,6 @@ class _SettingsSearchPreviewState extends State<SettingsSearchPreview> {
   @override
   Widget build(BuildContext context) {
     final size = setupPreviewSize();
-    const query = 'Spri';
-    final style = previewValue(context, UserPreferences.keyboardStyle);
-    final keyboard = _keyboards.putIfAbsent(
-      style,
-      () => KeyboardController()
-        ..style = style
-        ..setText(query)
-        ..show(),
-    );
     final items = SetupPreviewData.items;
 
     // The search screen's own field on a TV, which the keyboard opens over.
@@ -2148,7 +2137,7 @@ class _SettingsSearchPreviewState extends State<SettingsSearchPreview> {
           Icon(Icons.search, size: 30, color: fieldIconColor),
           const SizedBox(width: 10),
           Text(
-            query,
+            _query,
             style: TextStyle(fontSize: 22, color: AppColorScheme.onSurface),
           ),
           Container(width: 2, height: 26, color: AppColorScheme.accent),
@@ -2228,77 +2217,19 @@ class _SettingsSearchPreviewState extends State<SettingsSearchPreview> {
               ],
             ),
           ),
-          if (style == KeyboardStyle.native)
-            const Align(
-              alignment: Alignment.bottomCenter,
-              child: _SystemKeyboard(),
-            )
-          else
-            MediaQuery(
-              data: MediaQuery.of(context).copyWith(size: size),
-              child: Material(
-                type: MaterialType.transparency,
-                child: Center(
-                  child: CustomKeyboard(
-                    key: ValueKey(style),
-                    keyboardController: keyboard,
-                    focusNode: _keyboardFocus,
-                    inputPurpose: InputPurpose.search,
-                  ),
+          MediaQuery(
+            data: MediaQuery.of(context).copyWith(size: size),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Center(
+                child: CustomKeyboard(
+                  keyboardController: _keyboard,
+                  focusNode: _keyboardFocus,
+                  inputPurpose: InputPurpose.search,
                 ),
               ),
             ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A plain light keyboard standing in for the one the TV itself draws.
-class _SystemKeyboard extends StatelessWidget {
-  const _SystemKeyboard();
-
-  @override
-  Widget build(BuildContext context) {
-    const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(80, 18, 80, 22),
-      color: const Color(0xFFE8EAED),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final row in rows)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (final key in row.split(''))
-                    Container(
-                      width: 56,
-                      height: 42,
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: key == 'n'
-                            ? const Color(0xFF1A73E8)
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        key,
-                        style: TextStyle(
-                          fontSize: 18,
-                          color: key == 'n'
-                              ? Colors.white
-                              : const Color(0xFF202124),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+          ),
         ],
       ),
     );

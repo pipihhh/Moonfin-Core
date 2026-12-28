@@ -25,7 +25,6 @@ import '../../../auth/store/credential_store.dart';
 import '../../../data/services/media_server_client_factory.dart';
 import '../../../data/services/pin_guard.dart';
 import '../../../data/services/server_pin_service.dart';
-import '../../../preference/user_preferences.dart';
 import '../../../util/focus/dpad_keys.dart';
 import '../../../util/pin_code_util.dart';
 import '../../../util/platform_detection.dart';
@@ -125,7 +124,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _authRepo = GetIt.instance<AuthRepository>();
   final _sessionRepo = GetIt.instance<SessionRepository>();
   final _clientFactory = GetIt.instance<MediaServerClientFactory>();
-  final _userPreferences = GetIt.instance<UserPreferences>();
 
   final _usernameFocus = FocusNode();
   final _passwordFocus = FocusNode();
@@ -1386,9 +1384,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   ? InputPurpose.password
                   : InputPurpose.username,
               recentSuggestions: recentSuggestions,
-              keyboardStyle: _userPreferences.get(
-                UserPreferences.keyboardStyle,
-              ),
               hint: label,
               filled: true,
               fillColor: focused

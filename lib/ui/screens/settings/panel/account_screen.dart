@@ -174,6 +174,14 @@ class _ClientCertificatesScreen extends StatefulWidget {
 class _ClientCertificatesScreenState extends State<_ClientCertificatesScreen> {
   final _store = GetIt.instance<ClientCertificateStore>();
   List<StoredClientCertificate>? _certificates;
+  // Kept for the screen's life, since a closing dialog still draws its field.
+  final _hostController = TextEditingController();
+
+  @override
+  void dispose() {
+    _hostController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -198,20 +206,31 @@ class _ClientCertificatesScreenState extends State<_ClientCertificatesScreen> {
   Future<void> _add() async {
     final l10n = AppLocalizations.of(context);
     var typed = _activeServerHost;
+    _hostController.text = typed;
     final confirmed = await showFocusRestoringDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog.adaptive(
         title: Text(l10n.clientCertAddHostPrompt),
-        content: Material(
-          type: MaterialType.transparency,
-          child: TextFormField(
-            initialValue: typed,
-            autofocus: true,
-            keyboardType: TextInputType.url,
-            onChanged: (value) => typed = value,
-            onFieldSubmitted: (_) => Navigator.of(dialogContext).pop(true),
-          ),
-        ),
+        content: PlatformDetection.isTV
+            ? TvTextField(
+                controller: _hostController,
+                autofocus: true,
+                inputPurpose: InputPurpose.url,
+                hint: l10n.clientCertAddHostPrompt,
+                onChanged: (value) => typed = value,
+                onSubmitted: (_) => Navigator.of(dialogContext).pop(true),
+              )
+            : Material(
+                type: MaterialType.transparency,
+                child: TextFormField(
+                  initialValue: typed,
+                  autofocus: true,
+                  keyboardType: TextInputType.url,
+                  onChanged: (value) => typed = value,
+                  onFieldSubmitted: (_) =>
+                      Navigator.of(dialogContext).pop(true),
+                ),
+              ),
         actions: [
           adaptiveDialogAction(
             onPressed: () => Navigator.of(dialogContext).pop(false),

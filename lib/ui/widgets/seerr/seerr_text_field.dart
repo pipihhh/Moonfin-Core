@@ -1,10 +1,8 @@
 import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:get_it/get_it.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 
-import '../../../preference/user_preferences.dart';
 import '../../../util/focus/dpad_keys.dart';
 import '../../../util/platform_detection.dart';
 
@@ -109,7 +107,6 @@ class _SeerrTextFieldState extends State<SeerrTextField> {
       );
     }
 
-    final prefs = GetIt.instance<UserPreferences>();
     final focusNode = _effectiveFocusNode;
     return Focus(
       focusNode: focusNode,
@@ -143,7 +140,6 @@ class _SeerrTextFieldState extends State<SeerrTextField> {
             isFocused: focusNode.hasFocus,
             inputPurpose: InputPurpose.text,
             keyboardType: KeyboardType.alphabetic,
-            keyboardStyle: prefs.get(UserPreferences.keyboardStyle),
             hint: widget.hint,
             filled: true,
             fillColor: AppColorScheme.inputBackground,

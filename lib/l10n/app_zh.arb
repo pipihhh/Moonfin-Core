@@ -21544,5 +21544,29 @@
     "audioRedetectSubtitle": "重新运行音频检测并重置为推荐设置。",
     "@audioRedetectSubtitle": {
         "description": "Audio settings: subtitle of the re-detect tile"
+    },
+    "keyboardListening": "正在聆听…",
+    "@keyboardListening": {
+        "description": "On-screen keyboard: shown while it takes dictation"
+    },
+    "phoneInputTitle": "用手机输入",
+    "@phoneInputTitle": {
+        "description": "Heading of the TV keyboard's phone page, on the TV and on the phone"
+    },
+    "phoneInputHint": "用连接同一 Wi-Fi 的手机扫描二维码，在手机上打字或说话，内容会实时显示在这里。\n按确定键或返回键可回到键盘。",
+    "@phoneInputHint": {
+        "description": "Instructions next to the QR code on the TV keyboard's phone page"
+    },
+    "phoneInputPlaceholder": "在这里输入",
+    "@phoneInputPlaceholder": {
+        "description": "Placeholder of the text box on the phone"
+    },
+    "phoneInputClosed": "电视已关闭此页面，请在电视键盘上重新打开。",
+    "@phoneInputClosed": {
+        "description": "Shown on the phone and the TV once the TV keyboard's phone page has closed"
+    },
+    "phoneInputFailed": "无法为手机打开输入页面，请检查电视是否已连接家庭网络。",
+    "@phoneInputFailed": {
+        "description": "Shown on the TV when the phone page can't start"
     }
 }

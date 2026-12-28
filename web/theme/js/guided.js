@@ -56,7 +56,7 @@ const KEY_LABELS={
   mediaBarOverlayColor:'Bar overlay color',mediaBarOpacity:'Bar overlay opacity',
   detailsBackdropEnabled:'Details backdrop',detailsScreenBlur:'Details blur',browsingBlur:'Browsing blur',
   detailExpandedTabs:'Expanded tabs',posterSize:'Poster size',detailsBackdropSize:'Backdrop size',homeRowInfoOverlay:'Info overlay',
-  keyboardStyle:'Keyboard',trickplayMode:'Trickplay',playerTransportPosition:'Play buttons',epgMobileView:'Guide view',
+  trickplayMode:'Trickplay',playerTransportPosition:'Play buttons',epgMobileView:'Guide view',
 };
 const VALUE_LABELS={v1:'Classic',v2:'Modern',quickLook:'Quick Look',quickAccess:'Quick access',readingRoom:'Reading room',
   makd:'MakD',fullScreen:'Full screen',extraLarge:'Extra large',aya:'Aya',onScreen:'On screen',dark_blue:'Dark blue',dark_red:'Dark red',dark_green:'Dark green',

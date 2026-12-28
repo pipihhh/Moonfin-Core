@@ -42,10 +42,7 @@ class _GeneralScreenState extends State<_GeneralScreen> {
 
     final showSiriSensitivity =
         GamepadNavigationScope.isConfigurable && PlatformDetection.isAppleTV;
-    final showInput =
-        PlatformDetection.isTV ||
-        showSiriSensitivity ||
-        PlatformDetection.useDesktopUi;
+    final showInput = showSiriSensitivity || PlatformDetection.useDesktopUi;
 
     return Scaffold(
       appBar: buildSettingsAppBar(context, Text(l10n.general)),
@@ -102,19 +99,6 @@ class _GeneralScreenState extends State<_GeneralScreen> {
               _SectionHeader(l10n.settingsInputSection),
               adaptiveListSection(
                 children: [
-                  if (PlatformDetection.isTV)
-                    EnumPreferenceTile<KeyboardStyle>(
-                      preference: UserPreferences.keyboardStyle,
-                      title: l10n.keyboardStyle,
-                      description: l10n.keyboardStyleDescription,
-                      icon: Icons.keyboard_alt_outlined,
-                      labelOf: (v) => switch (v) {
-                        KeyboardStyle.native => l10n.keyboardStyleNative,
-                        KeyboardStyle.classic => l10n.keyboardStyleClassic,
-                        KeyboardStyle.glass => l10n.keyboardStyleGlass,
-                        KeyboardStyle.docked => l10n.keyboardStyleDocked,
-                      },
-                    ),
                   if (showSiriSensitivity)
                     EnumPreferenceTile<SiriRemoteSwipeSensitivity>(
                       preference: UserPreferences.siriRemoteSwipeSensitivity,

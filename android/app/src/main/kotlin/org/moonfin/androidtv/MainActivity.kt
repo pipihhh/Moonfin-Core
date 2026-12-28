@@ -30,6 +30,7 @@ import android.os.Process
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Rational
+import android.speech.SpeechRecognizer
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -390,6 +391,8 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
                 "isTvDevice" -> {
                     result.success(isTvDevice())
                 }
+                "hasSpeechRecognizer" ->
+                    result.success(SpeechRecognizer.isRecognitionAvailable(this))
                 "supportsTouchLayout" -> result.success(supportsTouchLayoutOrNull(this))
                 "displayHdrTypes" -> result.success(getDisplayHdrTypes())
                 "displayCapabilities" -> {

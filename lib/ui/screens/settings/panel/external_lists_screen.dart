@@ -1478,6 +1478,7 @@ class _AddEditCustomRowDialogState extends State<_AddEditCustomRowDialog> {
                      const Text('Letterboxd Username', style: TextStyle(color: Colors.grey, fontSize: 12)),
                      const SizedBox(height: 4),
                      _SettingsTextField(
+                       inputPurpose: InputPurpose.username,
                        controller: _letterboxdUsernameController,
                        hint: 'Username',
                        focusNode: _letterboxdUsernameFocusNode,
@@ -1495,6 +1496,7 @@ class _AddEditCustomRowDialogState extends State<_AddEditCustomRowDialog> {
                      Text(_type == 'movie_collection' ? 'TMDB Collection ID or URL' : 'TMDB List ID or URL', style: const TextStyle(color: Colors.grey, fontSize: 12)),
                      const SizedBox(height: 4),
                      _SettingsTextField(
+                       inputPurpose: InputPurpose.url,
                        controller: _tmdbIdController,
                        hint: _type == 'movie_collection'
                            ? '12345 OR https://www.themoviedb.org/collection/12345'
@@ -1515,6 +1517,7 @@ class _AddEditCustomRowDialogState extends State<_AddEditCustomRowDialog> {
                        const Text('MDBList URL', style: TextStyle(color: Colors.grey, fontSize: 12)),
                        const SizedBox(height: 4),
                        _SettingsTextField(
+                         inputPurpose: InputPurpose.url,
                          controller: _mdblistListNameController,
                          hint: 'e.g. https://mdblist.com/lists/username/list-slug',
                          focusNode: _mdblistListNameFocusNode,
@@ -1523,6 +1526,7 @@ class _AddEditCustomRowDialogState extends State<_AddEditCustomRowDialog> {
                        const Text('MDBList Username', style: TextStyle(color: Colors.grey, fontSize: 12)),
                        const SizedBox(height: 4),
                        _SettingsTextField(
+                         inputPurpose: InputPurpose.username,
                          controller: _mdblistUsernameController,
                          hint: 'Username',
                          focusNode: _mdblistUsernameFocusNode,
@@ -1531,6 +1535,7 @@ class _AddEditCustomRowDialogState extends State<_AddEditCustomRowDialog> {
                        const Text('List Name (slug)', style: TextStyle(color: Colors.grey, fontSize: 12)),
                        const SizedBox(height: 4),
                        _SettingsTextField(
+                         inputPurpose: InputPurpose.username,
                          controller: _mdblistListNameController,
                          hint: 'list-name-slug',
                          focusNode: _mdblistListNameFocusNode,
@@ -1764,10 +1769,13 @@ class _SettingsTextField extends StatefulWidget {
   final String hint;
   final FocusNode focusNode;
 
+  final InputPurpose inputPurpose;
+
   const _SettingsTextField({
     required this.controller,
     required this.hint,
     required this.focusNode,
+    this.inputPurpose = InputPurpose.text,
   });
 
   @override
@@ -1863,11 +1871,9 @@ class _SettingsTextFieldState extends State<_SettingsTextField> {
               key: _tvFieldKey,
               controller: widget.controller,
               isFocused: focused,
+              inputPurpose: widget.inputPurpose,
               popParentOnKeyboardClose: false,
               hint: widget.hint,
-              keyboardStyle: GetIt.instance<UserPreferences>().get(
-                UserPreferences.keyboardStyle,
-              ),
               filled: true,
               fillColor: focused
                   ? AppColorScheme.buttonFocused.withValues(alpha: 0.22)

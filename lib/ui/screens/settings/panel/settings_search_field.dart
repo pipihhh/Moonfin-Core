@@ -94,7 +94,6 @@ class _SettingsSearchField extends StatelessWidget {
           );
         }
 
-        final prefs = GetIt.instance<UserPreferences>();
         return Focus(
           focusNode: focusNode,
           onKeyEvent: _onTvKey,
@@ -104,7 +103,6 @@ class _SettingsSearchField extends StatelessWidget {
             isFocused: focused,
             inputPurpose: InputPurpose.search,
             keyboardType: KeyboardType.alphabetic,
-            keyboardStyle: prefs.get(UserPreferences.keyboardStyle),
             hint: hint,
             prefixIcon: Icon(Icons.search, color: iconColor, size: 24),
             textStyle: TextStyle(color: foreground),

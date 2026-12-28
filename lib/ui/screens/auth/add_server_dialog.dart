@@ -9,7 +9,6 @@ import '../../../auth/models/server.dart';
 import '../../../auth/repositories/server_repository.dart';
 import '../../../data/services/plex_tv_service.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../preference/user_preferences.dart';
 import '../../../util/focus/dpad_keys.dart';
 import '../../../util/platform_detection.dart';
 import '../../../util/silo_failure_message.dart';
@@ -295,7 +294,6 @@ class AddServerDialog extends StatefulWidget {
 }
 
 class _AddServerDialogState extends State<AddServerDialog> {
-  final _userPreferences = GetIt.instance<UserPreferences>();
   final _firstChoiceFocus = FocusNode(debugLabel: 'addServerAddressChoice');
   final _addressFocus = FocusNode(debugLabel: 'addServerAddress');
   final _connectFocus = FocusNode(debugLabel: 'addServerConnect');
@@ -933,9 +931,6 @@ class _AddServerDialogState extends State<AddServerDialog> {
             isFocused: focused,
             inputPurpose: InputPurpose.url,
             recentSuggestions: _recentServerAddresses,
-            keyboardStyle: _userPreferences.get(
-              UserPreferences.keyboardStyle,
-            ),
             hint: l10n.serverAddressHint,
             textFieldType: TextFieldType.url,
             keyboardType: KeyboardType.alphabetic,
