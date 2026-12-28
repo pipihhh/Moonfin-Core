@@ -22,6 +22,7 @@ resolve_flutter() {
     "$HOME/flutter/bin/flutter"
     "$HOME/Documents/flutter/bin/flutter"
     "$HOME/snap/flutter/common/flutter/bin/flutter"
+    "/c/flutter/bin/flutter"
   )
 
   local candidate
@@ -37,6 +38,10 @@ resolve_flutter() {
 }
 
 FLUTTER="$(resolve_flutter)"
+# Git Bash on Windows: Flutter's launcher can't handle a C:\... path from FLUTTER_BIN.
+if command -v cygpath >/dev/null 2>&1; then
+  FLUTTER="$(cygpath -u "$FLUTTER")"
+fi
 
 # On CI, the Gradle and Kotlin daemons left over from the APK build still hold
 # their memory when the App Bundle build starts its own Dart AOT compiles, and

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One-step release APK: check the machine, build, verify the APK, then print the
 # publish command. Never publishes or pushes anything itself.
-# Must run on the bash 3.2 that ships with macOS as well as on Linux.
+# Must run on the bash 3.2 that ships with macOS, on Linux, and in the Git Bash
+# of Git for Windows (release-android.cmd starts it there).
 set +x
 set -euo pipefail
 
@@ -33,14 +34,39 @@ sha256_of() {
   fi
 }
 
+# --- Windows (Git Bash) ----------------------------------------------------
+
+WINDOWS=0
+EXE=""
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) WINDOWS=1 EXE=".exe" ;;
+esac
+
+# Environment variables hold C:\... paths on Windows, which globs can't use, and
+# Windows programs want C:/... back.
+to_unix() {
+  if [ "$WINDOWS" = 1 ] && [ -n "$1" ]; then cygpath -u "$1"; else printf '%s\n' "$1"; fi
+}
+native() {
+  if [ "$WINDOWS" = 1 ]; then cygpath -m "$1"; else printf '%s\n' "$1"; fi
+}
+# For variables that other Windows tools read.
+export_path() {
+  if [ "$WINDOWS" = 1 ]; then export "$1=$(cygpath -w "$2")"; else export "$1=$2"; fi
+}
+
+PROGRAM_FILES="$(to_unix "${PROGRAMFILES:-${ProgramFiles:-}}")"
+LOCAL_APP_DATA="$(to_unix "${LOCALAPPDATA:-}")"
+
 # --- Flutter ---------------------------------------------------------------
 
 find_flutter() {
   local candidate
-  for candidate in "${FLUTTER_BIN:-}" "$(command -v flutter || true)" \
+  for candidate in "$(to_unix "${FLUTTER_BIN:-}")" "$(command -v flutter || true)" \
     "$HOME/flutter/bin/flutter" "$HOME/development/flutter/bin/flutter" \
     "$HOME/Documents/flutter/bin/flutter" \
-    "$HOME/snap/flutter/common/flutter/bin/flutter"; do
+    "$HOME/snap/flutter/common/flutter/bin/flutter" \
+    /c/flutter/bin/flutter /c/src/flutter/bin/flutter; do
     if [ -n "$candidate" ] && [ -x "$candidate" ]; then
       printf '%s\n' "$candidate"
       return 0
@@ -58,35 +84,47 @@ fi
 # --- JDK 17 ----------------------------------------------------------------
 
 is_jdk17() {
-  [ -n "$1" ] && [ -x "$1/bin/java" ] && [ -x "$1/bin/keytool" ] || return 1
-  case "$("$1/bin/java" -version 2>&1)" in
+  [ -n "$1" ] && [ -x "$1/bin/java$EXE" ] && [ -x "$1/bin/keytool$EXE" ] || return 1
+  case "$("$1/bin/java$EXE" -version 2>&1)" in
     *'version "17.'* | *'version "17"'*) return 0 ;;
     *) return 1 ;;
   esac
 }
 
-find_jdk17() {
-  local candidate
-  for candidate in "${JAVA_HOME:-}" \
-    "$([ -x /usr/libexec/java_home ] && /usr/libexec/java_home -v 17 2>/dev/null || true)" \
-    /Library/Java/JavaVirtualMachines/*17*/Contents/Home \
+jdk_candidates() {
+  to_unix "${JAVA_HOME:-}"
+  if [ "$WINDOWS" = 1 ]; then
+    printf '%s\n' "$PROGRAM_FILES/Eclipse Adoptium"/jdk-17* \
+      "$PROGRAM_FILES/Java"/jdk-17* "$PROGRAM_FILES/Microsoft"/jdk-17* \
+      "$PROGRAM_FILES/Zulu"/zulu*17* "$PROGRAM_FILES/Amazon Corretto"/jdk17* \
+      "$LOCAL_APP_DATA/Programs/Eclipse Adoptium"/jdk-17* "$HOME/.jdks"/*17*
+    return 0
+  fi
+  if [ -x /usr/libexec/java_home ]; then /usr/libexec/java_home -v 17 2>/dev/null || true; fi
+  printf '%s\n' /Library/Java/JavaVirtualMachines/*17*/Contents/Home \
     /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
     /usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
-    /usr/lib/jvm/*17*; do
+    /usr/lib/jvm/*17*
+}
+
+find_jdk17() {
+  local candidate
+  while IFS= read -r candidate; do
     if is_jdk17 "$candidate"; then
       printf '%s\n' "$candidate"
       return 0
     fi
-  done
+  done < <(jdk_candidates)
   return 1
 }
 
 JDK17="$(find_jdk17 || true)"
 if [ -n "$JDK17" ]; then
-  export JAVA_HOME="$JDK17"
+  export_path JAVA_HOME "$JDK17"
   # Flutter prefers Android Studio's bundled JDK over JAVA_HOME, so tell Gradle
   # directly as well. Both only affect this script's child processes.
-  export GRADLE_OPTS="${GRADLE_OPTS:-} \"-Dorg.gradle.java.home=$JDK17\""
+  GRADLE_JAVA_HOME="$(native "$JDK17")"
+  export GRADLE_OPTS="${GRADLE_OPTS:-} \"-Dorg.gradle.java.home=$GRADLE_JAVA_HOME\""
 else
   problem "JDK 17 not found. Install one (for example Temurin 17) and set JAVA_HOME to it."
 fi
@@ -95,7 +133,8 @@ fi
 
 find_sdk() {
   local candidate
-  for candidate in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" \
+  for candidate in "$(to_unix "${ANDROID_HOME:-}")" \
+    "$(to_unix "${ANDROID_SDK_ROOT:-}")" "${LOCAL_APP_DATA:+$LOCAL_APP_DATA/Android/Sdk}" \
     "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do
     if [ -n "$candidate" ] && [ -d "$candidate" ]; then
       printf '%s\n' "$candidate"
@@ -105,17 +144,37 @@ find_sdk() {
   return 1
 }
 
-APKSIGNER=""
+# apksigner is run from its jar: its Windows launcher is a .bat file, which
+# breaks on paths with spaces when started from Git Bash.
+APKSIGNER_JAR=""
 AAPT2=""
 if SDK="$(find_sdk)"; then
-  export ANDROID_HOME="$SDK"
-  APKSIGNER="$SDK/build-tools/$BUILD_TOOLS_VERSION/apksigner"
-  AAPT2="$SDK/build-tools/$BUILD_TOOLS_VERSION/aapt2"
-  if [ ! -x "$APKSIGNER" ] || [ ! -x "$AAPT2" ]; then
+  export_path ANDROID_HOME "$SDK"
+  APKSIGNER_JAR="$SDK/build-tools/$BUILD_TOOLS_VERSION/lib/apksigner.jar"
+  AAPT2="$SDK/build-tools/$BUILD_TOOLS_VERSION/aapt2$EXE"
+  if [ ! -f "$APKSIGNER_JAR" ] || [ ! -x "$AAPT2" ]; then
     problem "Android build-tools $BUILD_TOOLS_VERSION missing in $SDK. Run: sdkmanager \"build-tools;$BUILD_TOOLS_VERSION\""
   fi
 else
   problem "Android SDK not found. Install it (Android Studio or command line tools) and set ANDROID_HOME."
+fi
+
+# --- Symlinks --------------------------------------------------------------
+
+# 'flutter pub get' links the plugins into windows/, which Windows only allows
+# with Developer Mode on.
+check_symlinks() {
+  local dir
+  dir="$(mktemp -d "$REPO_ROOT/.symlink-check.XXXXXX")"
+  mkdir "$dir/target"
+  if ! MSYS=winsymlinks:nativestrict ln -s "$dir/target" "$dir/link" 2>/dev/null; then
+    problem "Windows does not allow symlinks here, Flutter plugins need them. Turn on Developer Mode (Settings, search 'developer') and keep the repository on an NTFS drive."
+  fi
+  rm -rf "$dir"
+}
+
+if [ "$WINDOWS" = 1 ]; then
+  check_symlinks
 fi
 
 # --- Signing ---------------------------------------------------------------
@@ -136,6 +195,15 @@ check_signing() {
     return 0
   fi
 
+  # Gradle reads the file byte by byte: a byte order mark becomes part of the
+  # first name, and a lost keyAlias means a silent debug signature.
+  case "$(head -c 3 "$KEY_PROPERTIES" | od -An -tx1 | tr -d ' \n')" in
+    efbbbf* | fffe* | feff*)
+      problem "android/keystore.properties starts with a byte order mark, which Gradle cannot read. Save it as UTF-8 without BOM."
+      return 0
+      ;;
+  esac
+
   local key
   for key in storePassword keyAlias keyPassword; do
     if [ -z "$(property "$key")" ]; then
@@ -152,9 +220,11 @@ check_signing() {
   alias="$(property keyAlias)"
   cert="$(mktemp)"
   # -storepass:env keeps the password out of the process list and the output.
-  if ! MOONFIN_STOREPASS="$(property storePassword)" "$JDK17/bin/keytool" \
-    -exportcert -keystore "$KEYSTORE" ${type:+-storetype "$type"} \
-    -alias "$alias" -storepass:env MOONFIN_STOREPASS -file "$cert" >/dev/null 2>&1; then
+  # MSYS2_ENV_CONV_EXCL: Git Bash must not rewrite a password that looks like a path.
+  if ! MSYS2_ENV_CONV_EXCL=MOONFIN_STOREPASS MOONFIN_STOREPASS="$(property storePassword)" \
+    "$JDK17/bin/keytool$EXE" -exportcert -keystore "$(native "$KEYSTORE")" \
+    ${type:+-storetype "$type"} -alias "$alias" -storepass:env MOONFIN_STOREPASS \
+    -file "$(native "$cert")" >/dev/null 2>&1; then
     problem "Cannot read the certificate from release.keystore. Check storePassword, keyAlias and storeType in android/keystore.properties."
   else
     fingerprint="$(sha256_of <"$cert" | cut -d' ' -f1)"
@@ -169,11 +239,13 @@ check_signing
 
 # --- Source tree -----------------------------------------------------------
 
-# Localizations are regenerated by every build, and the .sha256 file is this
-# script's own output.
-DIRTY="$(git -C "$REPO_ROOT" status --porcelain -- . \
-  ':(exclude)lib/l10n/app_localizations*.dart' \
-  ':(exclude)Moonfin_Android_v*.apk.sha256')" || DIRTY="(git status failed)"
+# Localizations are regenerated by every build. Filtered here rather than with
+# an exclude pathspec, which Git Bash may mistake for a path list and rewrite.
+if DIRTY="$(git -C "$REPO_ROOT" status --porcelain)"; then
+  DIRTY="$(printf '%s\n' "$DIRTY" | grep -v '^.. lib/l10n/app_localizations[^/]*\.dart$' || true)"
+else
+  DIRTY="(git status failed)"
+fi
 if [ -n "$DIRTY" ]; then
   problem "Uncommitted changes, commit them first so the release matches a commit:"$'\n'"$(printf '%s\n' "$DIRTY" | sed 's/^/      /')"
 fi
@@ -225,7 +297,7 @@ echo "Version to release: $VERSION (build $BUILD_NUMBER)"
 check_latest_release() {
   local response status tag latest_build
   response="$(curl -sL --max-time 20 -w $'\n%{http_code}' \
-    "https://api.github.com/repos/$REPO_SLUG/releases/latest" 2>/dev/null)" || response=""
+    "https://api.github.com/repos/$REPO_SLUG/releases/latest" 2>/dev/null | tr -d '\r')" || response=""
   status="${response##*$'\n'}"
   if [ "$status" = 404 ]; then
     return 0 # nothing published yet
@@ -310,12 +382,14 @@ fail() {
 
 [ -f "$APK" ] || fail "the build produced no $APK_NAME."
 
-CERTS="$("$APKSIGNER" verify --print-certs "$APK")" || fail "apksigner rejected the APK."
+# Windows programs end their lines with CRLF.
+CERTS="$("$JDK17/bin/java$EXE" -jar "$(native "$APKSIGNER_JAR")" verify --print-certs "$(native "$APK")" | tr -d '\r')" ||
+  fail "apksigner rejected the APK."
 SIGNERS="$(printf '%s\n' "$CERTS" | sed -n 's/^.*certificate SHA-256 digest: *//p' | sort -u)"
 [ "$SIGNERS" = "$CERT_SHA256" ] ||
   fail "the APK is signed with '${SIGNERS:-no certificate}', expected $CERT_SHA256."
 
-BADGING="$("$AAPT2" dump badging "$APK")" || fail "aapt2 could not read the APK."
+BADGING="$("$AAPT2" dump badging "$(native "$APK")" | tr -d '\r')" || fail "aapt2 could not read the APK."
 EXPECTED="package: name='$PACKAGE_NAME' versionCode='$BUILD_NUMBER' versionName='$VERSION'"
 ACTUAL="$(printf '%s\n' "$BADGING" | grep '^package:' || true)"
 case "$ACTUAL " in
@@ -334,7 +408,7 @@ Checksum: $APK.sha256
 
 To publish, push the commit and create the release:
 
-  cd "$REPO_ROOT"
+  cd "$(native "$REPO_ROOT")"
   git push https://github.com/$REPO_SLUG.git HEAD:refs/heads/$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)
   gh release create $VERSION $APK_NAME $APK_NAME.sha256 -R $REPO_SLUG --target $(git -C "$REPO_ROOT" rev-parse HEAD) --title $VERSION --latest --generate-notes
 DONE

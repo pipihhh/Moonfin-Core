@@ -178,16 +178,71 @@ The per-platform build commands are on [Building from Source](https://github.com
 
 ### 打包和发布安卓版(本 fork)
 
-在仓库根目录运行:
+Windows 上的完整步骤见下面的「在 Windows 上打包」。macOS 和 Linux 在仓库根目录运行:
 
 ```bash
 ./release-android.sh --check   # 只检查环境、签名和版本号,不打包
 ./release-android.sh           # 检查通过后打包
 ```
 
-脚本能在 macOS 和 Linux 上运行。它先做检查,把缺的东西一次列全;通过后打包,再检查打出来的 APK 签名、包名和版本号对不对,不对就删掉 APK。成功后仓库根目录会有 `Moonfin_Android_v<版本>.apk` 和同名的 `.apk.sha256`,屏幕上会打印发布命令。脚本自己不会推送代码,也不会发布。
+脚本能在 macOS、Linux 和 Windows(Git Bash)上运行。它先做检查,把缺的东西一次列全;通过后打包,再检查打出来的 APK 签名、包名和版本号对不对,不对就删掉 APK。成功后仓库根目录会有 `Moonfin_Android_v<版本>.apk` 和同名的 `.apk.sha256`,屏幕上会打印发布命令。脚本自己不会推送代码,也不会发布。
 
-#### 要准备的环境
+#### 在 Windows 上打包
+
+打包用的是同一个 `release-android.sh`。`release-android.cmd` 只负责找到 Git for Windows 自带的 bash 来运行它,不要另装 WSL。
+
+**1. 安装工具**(路径里不要有空格和中文,尤其是 Flutter、Android SDK 和仓库目录):
+
+- [Git for Windows](https://git-scm.com/download/win),按默认选项安装。
+- [Flutter 3.50.4](https://docs.flutter.dev/release/archive),解压到 `C:\flutter`,把 `C:\flutter\bin` 加进 PATH。
+- JDK 17,例如 [Temurin 17](https://adoptium.net/temurin/releases/?version=17)。装在默认位置脚本能自己找到。
+- [Android Studio](https://developer.android.com/studio)。在 SDK Manager 里勾选:SDK 平台 34、35、36,build-tools 36.0.0,Command-line Tools,CMake 3.22.1,NDK 28.2.13676358(后两项要勾 Show Package Details 才能选版本)。SDK 默认装在 `%LOCALAPPDATA%\Android\Sdk`;如果 Windows 用户名带空格或中文,换到 `C:\Android\Sdk` 并设置环境变量 `ANDROID_HOME`。
+- [GitHub CLI](https://cli.github.com/),只在发布时用。
+
+装完在 PowerShell 里执行:
+
+```powershell
+flutter doctor --android-licenses   # 一路输入 y
+gh auth login
+```
+
+**2. 系统设置**
+
+- 打开开发者模式:设置里搜「开发者」。Flutter 插件要建符号链接,没开会打包失败,脚本会检查。
+- 允许长路径,否则拉取依赖或编译原生代码时可能报文件名过长:`git config --global core.longpaths true`。
+- 预留至少 30 GB 磁盘空间,仓库放在 NTFS 分区上。
+- 内存建议 16 GB 以上(`android/gradle.properties` 给 Gradle 设了 8 GB)。
+- 打包时要联网访问 GitHub、pub.dev 和 Google 的 Maven 仓库,部分原生库是编译时下载的。
+
+**3. 拉代码**。放在短路径下,并和 pub 缓存在同一个盘(默认是 C 盘):
+
+```powershell
+mkdir C:\src
+cd C:\src
+git clone https://github.com/pipihhh/Moonfin-Core.git
+```
+
+**4. 放签名文件**。从现在打包用的电脑(或备份)把这两个文件复制过来,用 U 盘或加密的方式传,不要发到聊天群或提交进仓库:
+
+- `release.keystore` 放到 `C:\src\Moonfin-Core\android\app\`
+- `keystore.properties` 放到 `C:\src\Moonfin-Core\android\`
+
+如果要用记事本新建或修改 `keystore.properties`,保存时编码选 `UTF-8`,不要选「带有 BOM 的 UTF-8」;并确认文件名没有变成 `keystore.properties.txt`(资源管理器里打开「显示文件扩展名」)。
+
+**5. 检查和打包**。在仓库目录的 PowerShell 里:
+
+```powershell
+.\release-android.cmd --check
+.\release-android.cmd
+```
+
+也可以在资源管理器里双击 `release-android.cmd` 打包,结束后窗口会停住。第一次打包要下载依赖,时间比较长。
+
+**6. 发布**。脚本最后打印的几行命令,复制到 PowerShell 里逐行执行。
+
+仓库里的 `build-android.ps1` 不做任何检查,缺签名文件时会打出装不上的包,发布不要用它。
+
+#### 要准备的环境(macOS 和 Linux)
 
 - Flutter 3.50.4(在 PATH 里,或用 `FLUTTER_BIN` 指向 `flutter` 可执行文件)
 - JDK 17(`JAVA_HOME` 不是 17 时脚本会在常见安装位置找,只在打包时临时使用)
@@ -212,7 +267,7 @@ keyPassword=<密钥密码>
 
 每个版本都必须用同一个密钥签名。安卓只允许签名相同的 APK 覆盖安装,换了密钥,已经装过的设备只能卸载重装,应用里的数据会丢。密钥丢了无法找回,所以要把这两个文件另外备份到仓库之外、打包电脑之外的安全地方。
 
-注意:直接运行 `flutter build` 或 `build-android.sh` 时,如果缺这两个文件,打包照样成功,但用的是调试签名,装不到已有版本上。发布用的包请用 `release-android.sh` 打。
+注意:直接运行 `flutter build`、`build-android.sh` 或 `build-android.ps1` 时,如果缺这两个文件,打包照样成功,但用的是调试签名,装不到已有版本上。发布用的包请用 `release-android.sh` 打。
 
 #### 改版本号
 

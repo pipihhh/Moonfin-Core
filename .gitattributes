@@ -1,0 +1,3 @@
+# bash cannot run a script with CRLF line endings, and cmd.exe needs them.
+*.sh text eol=lf
+*.cmd text eol=crlf
