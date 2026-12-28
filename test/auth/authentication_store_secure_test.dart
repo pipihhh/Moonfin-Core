@@ -42,6 +42,37 @@ class _Credentials implements CredentialStore {
   Future<void> deleteToken(String serverId) async => values.remove(serverId);
 
   @override
+  Future<void> saveCredentials(
+    String serverId,
+    String userId,
+    StoredCredentials credentials,
+  ) async {}
+
+  @override
+  Future<StoredCredentials?> getCredentials(
+    String serverId,
+    String userId,
+  ) async => null;
+
+  @override
+  Future<void> deleteCredentials(String serverId, String userId) async {}
+
+  @override
+  Future<void> deleteServerCredentials(String serverId) async {}
+
+  @override
+  Future<void> saveLoginDraft(
+    String serverId,
+    StoredCredentials credentials,
+  ) async {}
+
+  @override
+  Future<StoredCredentials?> getLoginDraft(String serverId) async => null;
+
+  @override
+  Future<void> deleteLoginDraft(String serverId) async {}
+
+  @override
   Future<void> clear() async => values.clear();
 }
 
