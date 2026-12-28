@@ -29,11 +29,13 @@ import android.os.Looper
 import android.os.Process
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Rational
 import android.speech.SpeechRecognizer
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
+import androidx.core.content.FileProvider
 import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
 import com.google.android.gms.cast.CastMediaControlIntent
@@ -58,6 +60,7 @@ import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlin.concurrent.thread
 
 import android.hardware.input.InputManager
@@ -174,6 +177,55 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
     private val audioEmit = DebouncedEmit(
         BurstCoalescer(AUDIO_EMIT_DEBOUNCE_MS, AUDIO_EMIT_MAX_WAIT_MS),
     ) { emitAudioCapabilities() }
+
+    // Hands the downloaded update to the system installer, which reports any
+    // failure (signature mismatch, downgrade) to the user itself.
+    // The check is skipped on devices with nowhere to grant the permission,
+    // leaving the installer to allow or refuse.
+    private fun installApk(
+        path: String?,
+        skipPermissionCheck: Boolean,
+        result: MethodChannel.Result,
+    ) {
+        if (path == null) {
+            result.error("INVALID_PATH", "No APK path", null)
+            return
+        }
+        if (!skipPermissionCheck &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            result.success("needsPermission")
+            return
+        }
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.update", File(path))
+            startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+            result.success("started")
+        } catch (error: Exception) {
+            result.error("INSTALL_FAILED", error.message, null)
+        }
+    }
+
+    // False on devices (some TVs) that ship without this settings screen.
+    private fun openInstallPermissionSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
 
     private fun emitAudioCapabilities() {
         audioCapsSink?.success(AudioCapabilities.query(this))
@@ -440,6 +492,13 @@ class MainActivity : AudioServiceActivity(), GamepadsCompatibleActivity {
                 "deviceMemory" -> {
                     result.success(deviceMemory())
                 }
+                "installApk" -> installApk(
+                    call.argument<String>("path"),
+                    call.argument<Boolean>("skipPermissionCheck") ?: false,
+                    result,
+                )
+                "openInstallPermissionSettings" ->
+                    result.success(openInstallPermissionSettings())
                 "exitApp" -> {
                     result.success(true)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {

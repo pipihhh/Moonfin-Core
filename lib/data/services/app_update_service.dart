@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../preference/user_preferences.dart';
 import '../../util/app_distribution.dart';
+import 'app_update_download.dart';
 
 enum DesktopUpdateCheckStatus {
   updateAvailable,
@@ -37,15 +39,29 @@ class DesktopUpdateInfo {
   final Uri downloadUri;
   final String releaseNotesUrl;
 
+  /// The asset's hash from the release, to check a download against.
+  final String? sha256;
+
   const DesktopUpdateInfo({
     required this.version,
     required this.downloadUri,
     required this.releaseNotesUrl,
+    this.sha256,
   });
 }
 
 class AppUpdateService {
-  AppUpdateService(this._store, this._userPreferences);
+  AppUpdateService(
+    this._store,
+    this._userPreferences, {
+    @visibleForTesting Uri? latestReleaseUri,
+    @visibleForTesting bool? supportsInAppUpdates,
+  }) : _latestReleaseUri = latestReleaseUri,
+       _supportsInAppUpdates = supportsInAppUpdates;
+
+  /// Null outside tests, where the build and GitHub decide.
+  final Uri? _latestReleaseUri;
+  final bool? _supportsInAppUpdates;
 
   static const _latestReleaseHost = 'api.github.com';
   static const _defaultReleaseRepo = 'pipihhh/Moonfin-Core';
@@ -115,7 +131,7 @@ class AppUpdateService {
     required bool respectNotificationPreference,
     required bool suppressIfAlreadyNotified,
   }) async {
-    if (!AppDistribution.supportsInAppUpdates) {
+    if (!(_supportsInAppUpdates ?? AppDistribution.supportsInAppUpdates)) {
       return const DesktopUpdateCheckResult(
         status: DesktopUpdateCheckStatus.unsupportedPlatform,
       );
@@ -126,6 +142,8 @@ class AppUpdateService {
         status: DesktopUpdateCheckStatus.managedByStore,
       );
     }
+
+    await _deleteInstalledApks();
 
     if (respectNotificationPreference) {
       final notificationsEnabled = _userPreferences.get(UserPreferences.updateNotificationsEnabled);
@@ -147,14 +165,16 @@ class AppUpdateService {
       }
     }
 
-    await _store.setInt(_lastCheckMsKey, now.millisecondsSinceEpoch);
-
     final release = await _fetchLatestRelease();
     if (release == null) {
       return const DesktopUpdateCheckResult(
         status: DesktopUpdateCheckStatus.checkFailed,
       );
     }
+
+    // Only an answered check starts the cooldown, so a launch without a
+    // network doesn't put the next one off for a day.
+    await _store.setInt(_lastCheckMsKey, now.millisecondsSinceEpoch);
 
     final currentVersion = await _currentAppVersion();
     if (!_isNewerVersion(release.version, currentVersion)) {
@@ -182,8 +202,23 @@ class AppUpdateService {
             ? Uri.parse(asset.downloadUrl)
             : Uri.parse(release.releaseNotesUrl),
         releaseNotesUrl: release.releaseNotesUrl,
+        sha256: asset?.sha256,
       ),
     );
+  }
+
+  /// Drops the downloaded update once it has been installed.
+  Future<void> _deleteInstalledApks() async {
+    if (AppDistribution.channel != DistributionChannel.apk) return;
+
+    try {
+      await deleteOutdatedUpdateApks(
+        cacheDir: await getTemporaryDirectory(),
+        currentVersion: await _currentAppVersion(),
+      );
+    } catch (e) {
+      debugPrint('Could not delete old update files: $e');
+    }
   }
 
   /// Whether a store installed this copy. Only the Android APK channel can end
@@ -216,7 +251,10 @@ class AppUpdateService {
       ..connectionTimeout = const Duration(seconds: 10);
 
     try {
-      final request = await client.getUrl(Uri.https(_latestReleaseHost, _latestReleasePath));
+      final request = await client.getUrl(
+        _latestReleaseUri ??
+            Uri.https(_latestReleaseHost, _latestReleasePath),
+      );
       request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
 
       final response = await request.close().timeout(const Duration(seconds: 10));
@@ -250,7 +288,13 @@ class AppUpdateService {
           if (name == null || name.isEmpty || downloadUrl == null || downloadUrl.isEmpty) {
             continue;
           }
-          assets.add(_ReleaseAsset(name: name, downloadUrl: downloadUrl));
+          assets.add(
+            _ReleaseAsset(
+              name: name,
+              downloadUrl: downloadUrl,
+              sha256: sha256FromDigest(asset['digest']?.toString()),
+            ),
+          );
         }
       }
 
@@ -260,6 +304,15 @@ class AppUpdateService {
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// The hex hash from a GitHub asset digest such as `sha256:ab12...`.
+  @visibleForTesting
+  static String? sha256FromDigest(String? digest) {
+    const prefix = 'sha256:';
+    if (digest == null || !digest.startsWith(prefix)) return null;
+    final hex = digest.substring(prefix.length).trim().toLowerCase();
+    return hex.isEmpty ? null : hex;
   }
 
   /// Asset to download for this build's channel, or null when there is no
@@ -316,7 +369,6 @@ class AppUpdateService {
   bool _isNewerVersion(String candidate, String current) =>
       isNewerVersion(candidate, current);
 
-  @visibleForTesting
   static bool isNewerVersion(String candidate, String current) {
     final candidateParts = _parseSemverCore(candidate);
     final currentParts = _parseSemverCore(current);
@@ -431,6 +483,11 @@ class _LatestRelease {
 class _ReleaseAsset {
   final String name;
   final String downloadUrl;
+  final String? sha256;
 
-  const _ReleaseAsset({required this.name, required this.downloadUrl});
+  const _ReleaseAsset({
+    required this.name,
+    required this.downloadUrl,
+    this.sha256,
+  });
 }

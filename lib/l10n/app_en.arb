@@ -21137,5 +21137,38 @@
     "phoneInputFailed": "Couldn't open a page for your phone. Check that this TV is on your home network.",
     "@phoneInputFailed": {
         "description": "Shown on the TV when the phone page can't start"
+    },
+    "updateVerificationFailed": "The update couldn't be verified against the release, so it wasn't kept.",
+    "@updateVerificationFailed": {
+        "description": "Shown when a downloaded update doesn't match the release and was deleted"
+    },
+    "updateInstallerOpened": "Finish the update in the system installer. If it didn't appear or you closed it, choose Install.",
+    "@updateInstallerOpened": {
+        "description": "Shown after the system installer was opened"
+    },
+    "updateInstallFailed": "Couldn't open the system installer.",
+    "@updateInstallFailed": {
+        "description": "Shown when the system installer couldn't be opened"
+    },
+    "updateNeedsInstallPermission": "Allow Moonfin to install unknown apps, then come back here.",
+    "@updateNeedsInstallPermission": {
+        "description": "Shown when the app may not install apps yet"
+    },
+    "updateNoPermissionScreen": "This device can't open the permission screen. In its system settings, under Security or Apps, allow Moonfin to install unknown apps, then choose Install.",
+    "@updateNoPermissionScreen": {
+        "description": "Shown when the device has no screen for allowing installs"
+    },
+    "updateLinkNotOpened": "Couldn't open a browser. Visit {url} on another device.",
+    "@updateLinkNotOpened": {
+        "description": "Shown when a release link can't be opened, typically on a TV without a browser",
+        "placeholders": {
+            "url": {
+                "type": "String"
+            }
+        }
+    },
+    "openSettings": "Open Settings",
+    "@openSettings": {
+        "description": "Button that opens a system settings screen"
     }
 }

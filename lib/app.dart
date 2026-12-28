@@ -339,13 +339,18 @@ class _MoonfinAppState extends State<MoonfinApp> {
                                   _ConnectivityListener(
                                     child: child ?? const SizedBox.shrink(),
                                   ),
-                                  const Align(
+                                  Align(
                                     alignment: Alignment.topCenter,
                                     child: Column(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        OfflineBanner(),
-                                        AppUpdateBanner(),
+                                        const OfflineBanner(),
+                                        AppUpdateBanner(
+                                          navigatorContext: () => appRouter
+                                              .routerDelegate
+                                              .navigatorKey
+                                              .currentContext,
+                                        ),
                                       ],
                                     ),
                                   ),

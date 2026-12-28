@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../data/services/app_update_service.dart';
 import '../../l10n/app_localizations.dart';
 import '../../util/platform_detection.dart';
+import 'app_update_dialog.dart';
 import 'status_banner_pill.dart';
 
 /// Floating glass pill announcing a newer GitHub release. Mirrors the offline
@@ -18,7 +19,14 @@ class AppUpdateBanner extends StatefulWidget {
   /// [AppUpdateService]'s cooldown-respecting check.
   final Future<DesktopUpdateInfo?> Function()? checkForUpdate;
 
-  const AppUpdateBanner({super.key, this.checkForUpdate});
+  /// A context under the app's navigator, which the banner itself sits above.
+  final BuildContext? Function()? navigatorContext;
+
+  const AppUpdateBanner({
+    super.key,
+    this.checkForUpdate,
+    this.navigatorContext,
+  });
 
   @override
   State<AppUpdateBanner> createState() => _AppUpdateBannerState();
@@ -77,6 +85,18 @@ class _AppUpdateBannerState extends State<AppUpdateBanner>
     } catch (_) {}
   }
 
+  void _download(DesktopUpdateInfo update) {
+    final dialogContext = widget.navigatorContext?.call();
+    if (PlatformDetection.isAndroid && dialogContext != null) {
+      unawaited(showAppUpdateDialog(dialogContext, update));
+    } else {
+      unawaited(
+        launchUrl(update.downloadUri, mode: LaunchMode.externalApplication),
+      );
+    }
+    unawaited(_dismiss());
+  }
+
   Future<void> _dismiss() async {
     _autoDismissTimer?.cancel();
     _autoDismissTimer = null;
@@ -99,6 +119,11 @@ class _AppUpdateBannerState extends State<AppUpdateBanner>
       icon: Icons.system_update_alt_rounded,
       tint: tint,
       title: l10n.updateAvailableVersion(update.version),
+      // The TV banner takes no focus, so it says where to go instead.
+      subtitle: isTv
+          ? '${l10n.settings} → ${l10n.aboutTitle} → '
+                '${l10n.settingsCheckForUpdates}'
+          : null,
       trailing: [
         if (isTv)
           BannerCountdownBar(duration: _autoDismissDuration, color: tint)
@@ -106,15 +131,7 @@ class _AppUpdateBannerState extends State<AppUpdateBanner>
           BannerActionCapsule(
             label: l10n.download,
             tint: tint,
-            onTap: () {
-              unawaited(
-                launchUrl(
-                  update.downloadUri,
-                  mode: LaunchMode.externalApplication,
-                ),
-              );
-              unawaited(_dismiss());
-            },
+            onTap: () => _download(update),
           ),
           const SizedBox(width: 2),
           IconButton(

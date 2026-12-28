@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Must match fetchUpdateApk in app_update_download.dart. -->
+    <cache-path name="updates" path="updates/" />
+</paths>

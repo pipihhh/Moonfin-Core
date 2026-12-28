@@ -21568,5 +21568,38 @@
     "phoneInputFailed": "无法为手机打开输入页面，请检查电视是否已连接家庭网络。",
     "@phoneInputFailed": {
         "description": "Shown on the TV when the phone page can't start"
+    },
+    "updateVerificationFailed": "无法按发布信息校验安装包，已放弃本次下载。",
+    "@updateVerificationFailed": {
+        "description": "Shown when a downloaded update doesn't match the release and was deleted"
+    },
+    "updateInstallerOpened": "请在系统安装界面完成更新。如果没有弹出或已关闭，请选择“安装”。",
+    "@updateInstallerOpened": {
+        "description": "Shown after the system installer was opened"
+    },
+    "updateInstallFailed": "无法打开系统安装界面。",
+    "@updateInstallFailed": {
+        "description": "Shown when the system installer couldn't be opened"
+    },
+    "updateNeedsInstallPermission": "请先允许 Moonfin 安装未知应用，然后返回这里。",
+    "@updateNeedsInstallPermission": {
+        "description": "Shown when the app may not install apps yet"
+    },
+    "updateNoPermissionScreen": "本设备打不开授权页面。请在系统设置的“安全”或“应用”中允许 Moonfin 安装未知应用，然后选择“安装”。",
+    "@updateNoPermissionScreen": {
+        "description": "Shown when the device has no screen for allowing installs"
+    },
+    "updateLinkNotOpened": "无法打开浏览器。请在其他设备上访问 {url}",
+    "@updateLinkNotOpened": {
+        "description": "Shown when a release link can't be opened, typically on a TV without a browser",
+        "placeholders": {
+            "url": {
+                "type": "String"
+            }
+        }
+    },
+    "openSettings": "打开设置",
+    "@openSettings": {
+        "description": "Button that opens a system settings screen"
     }
 }
