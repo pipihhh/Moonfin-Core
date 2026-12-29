@@ -1,14 +1,11 @@
-import 'dart:async';
-
 import 'package:custom_tv_text_field/custom_tv_text_field.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:pinyin_ime/pinyin_ime.dart';
 
 import '../../data/services/voice_search_controller.dart';
 import '../../l10n/app_localizations.dart';
 import '../../util/platform_detection.dart';
-import '../widgets/phone_input_page.dart';
+import 'tv_phone_input.dart';
 import 'voice_input_text.dart';
 
 /// Gives the TV keyboard what this device can offer besides its keys: pinyin,
@@ -23,31 +20,15 @@ Future<void> setUpTvKeyboard() async {
       PlatformDetection.isDesktop;
   if (PlatformDetection.isWeb) return;
 
-  CustomKeyboard.phonePageBuilder =
-      (context, {required text, required onText, required onSubmit}) =>
-          PhoneInputPage(text: text, onText: onText, onSubmit: onSubmit);
+  CustomKeyboard.phone ??= TvPhoneInput();
 
+  await VoiceSearchController.availability.check();
   if (CustomTVTextField.usesSystemKeyboard()) return;
-  if (await _hasSpeechRecognizer()) {
+  if (VoiceSearchController.availability.value) {
     CustomKeyboard.voice = _KeyboardVoiceInput();
   }
   final pinyin = await PinyinEngine.open();
   if (pinyin != null) CustomKeyboard.composer = _PinyinComposer(pinyin);
-}
-
-/// Many TVs sold in China ship without one, and the plugin only finds out
-/// after asking for the microphone, so Android is asked first.
-Future<bool> _hasSpeechRecognizer() async {
-  if (!VoiceSearchController.isSupported) return false;
-  if (!PlatformDetection.isAndroid) return true;
-  try {
-    return await const MethodChannel(
-          'org.moonfin.androidtv/platform',
-        ).invokeMethod<bool>('hasSpeechRecognizer') ??
-        false;
-  } catch (_) {
-    return false;
-  }
 }
 
 class _PinyinComposer implements TextComposer {
@@ -80,13 +61,17 @@ class _PinyinComposer implements TextComposer {
 class _KeyboardVoiceInput extends VoiceSearchController
     implements KeyboardVoice {
   @override
+  bool get isAvailable => VoiceSearchController.availability.value;
+
+  @override
   Future<void> start({
     required BuildContext context,
     required ValueChanged<String> onText,
     required ValueChanged<String> onError,
   }) async {
     final l10n = AppLocalizations.of(context);
-    void fail() => onError(voiceErrorMessage(this, l10n));
+    void fail() =>
+        onError(voiceErrorMessage(this, l10n, besidePhoneKey: true));
     final result = await startListening(
       localeCode: voiceLocaleCode(context),
       onText: (text, {required isFinal}) => onText(text),

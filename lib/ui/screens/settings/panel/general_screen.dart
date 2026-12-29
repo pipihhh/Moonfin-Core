@@ -42,7 +42,11 @@ class _GeneralScreenState extends State<_GeneralScreen> {
 
     final showSiriSensitivity =
         GamepadNavigationScope.isConfigurable && PlatformDetection.isAppleTV;
-    final showInput = showSiriSensitivity || PlatformDetection.useDesktopUi;
+    final phoneInput = TvPhoneInput.current;
+    final showInput =
+        showSiriSensitivity ||
+        PlatformDetection.useDesktopUi ||
+        phoneInput != null;
 
     return Scaffold(
       appBar: buildSettingsAppBar(context, Text(l10n.general)),
@@ -110,6 +114,13 @@ class _GeneralScreenState extends State<_GeneralScreen> {
                         SiriRemoteSwipeSensitivity.medium => l10n.medium,
                         SiriRemoteSwipeSensitivity.high => l10n.settingsHigh,
                       },
+                    ),
+                  if (phoneInput != null)
+                    _TvSettingsListTile(
+                      leading: const Icon(Icons.qr_code_2_rounded),
+                      title: Text(l10n.phoneRemoteTitle),
+                      subtitle: Text(l10n.phoneInputSettingSubtitle),
+                      onTap: () => showPhoneInputPage(context, phoneInput),
                     ),
                   if (PlatformDetection.useDesktopUi)
                     SliderPreferenceTile(

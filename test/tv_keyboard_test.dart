@@ -102,12 +102,7 @@ void _mockClipboard(WidgetTester tester, String text) {
   );
 }
 
-void _offerPhone() => CustomKeyboard.phonePageBuilder = (
-  context, {
-  required text,
-  required onText,
-  required onSubmit,
-}) => const SizedBox();
+void _offerPhone() => CustomKeyboard.phone = _FakePhone();
 
 void _offerEverything() {
   CustomKeyboard.composer = _FakeComposer();
@@ -161,6 +156,37 @@ class _FakeComposer implements TextComposer {
   void reset() => _picked = _letters = '';
 }
 
+/// Records what the keyboard asks of it.
+class _FakePhone implements KeyboardPhone {
+  final log = <String>[];
+  final openings =
+      <
+        ({
+          String Function() readText,
+          ValueChanged<String> onText,
+          VoidCallback onSubmit,
+        })
+      >[];
+
+  bool get isOpen => log.isNotEmpty && log.last == 'open';
+
+  @override
+  void open({
+    required String Function() readText,
+    required ValueChanged<String> onText,
+    required VoidCallback onSubmit,
+  }) {
+    log.add('open');
+    openings.add((readText: readText, onText: onText, onSubmit: onSubmit));
+  }
+
+  @override
+  Widget buildPage(BuildContext context) => const _FakePhonePage();
+
+  @override
+  void close() => log.add('close');
+}
+
 /// Like the real one, stop does nothing until starting is over.
 class _FakeVoice extends ChangeNotifier implements KeyboardVoice {
   Completer<void>? startGate;
@@ -170,6 +196,9 @@ class _FakeVoice extends ChangeNotifier implements KeyboardVoice {
 
   @override
   bool isListening = false;
+
+  @override
+  bool isAvailable = true;
 
   @override
   Future<void> start({
@@ -201,29 +230,13 @@ class _FakeVoice extends ChangeNotifier implements KeyboardVoice {
 }
 
 class _FakePhonePage extends StatefulWidget {
-  const _FakePhonePage({
-    required this.text,
-    required this.onText,
-    required this.onSubmit,
-    required this.onOpened,
-  });
-
-  final String text;
-  final ValueChanged<String> onText;
-  final VoidCallback onSubmit;
-  final ValueChanged<_FakePhonePage> onOpened;
+  const _FakePhonePage();
 
   @override
   State<_FakePhonePage> createState() => _FakePhonePageState();
 }
 
 class _FakePhonePageState extends State<_FakePhonePage> {
-  @override
-  void initState() {
-    super.initState();
-    widget.onOpened(widget);
-  }
-
   @override
   Widget build(BuildContext context) => const SizedBox.expand();
 }
@@ -1182,48 +1195,220 @@ void main() {
     expect(voice.isListening, isFalse);
   });
 
-  group('Phone page', () {
-    late List<_FakePhonePage> opened;
+  group('Phone', () {
+    late _FakePhone phone;
 
-    setUp(() {
-      opened = [];
-      CustomKeyboard.phonePageBuilder =
-          (context, {required text, required onText, required onSubmit}) =>
-              _FakePhonePage(
-                text: text,
-                onText: onText,
-                onSubmit: onSubmit,
-                onOpened: opened.add,
-              );
-    });
+    setUp(() => CustomKeyboard.phone = phone = _FakePhone());
 
     final phoneKey = find.byIcon(Icons.qr_code_2_rounded);
     final page = find.byType(_FakePhonePage);
 
-    testWidgets('fills the field and submits it', (tester) async {
-      final controller = KeyboardController()
-        ..setText('du')
-        ..show();
-      final submitted = <String>[];
-      controller.onKeyboardClosed = (submit) {
-        if (submit) submitted.add(controller.text);
-      };
+    testWidgets('fills the field and submits it, with or without its page', (
+      tester,
+    ) async {
+      for (final showPage in [true, false]) {
+        final controller = KeyboardController()
+          ..setText('du')
+          ..show();
+        final submitted = <String>[];
+        controller.onKeyboardClosed = (submit) {
+          if (submit) submitted.add(controller.text);
+        };
+        await tester.pumpWidget(_keyboardApp(controller));
+        await tester.pump();
+        final opening = phone.openings.last;
+        if (showPage) {
+          await tester.tap(phoneKey);
+          await tester.pump();
+          expect(page, findsOneWidget);
+          expect(find.text('q'), findsNothing);
+        }
+        expect(opening.readText(), 'du');
+
+        opening.onText('沙丘');
+        await tester.pump();
+        expect((controller.text, controller.cursor), ('沙丘', 2));
+        expect(opening.readText(), '沙丘');
+        if (!showPage) expect(_echo(tester), '沙丘\u{FFFC}');
+
+        opening.onSubmit();
+        await tester.pump();
+        expect(submitted, ['沙丘']);
+        expect(page, findsNothing);
+        expect(phone.isOpen, isFalse);
+
+        // Anything still on its way is too late.
+        opening
+          ..onText('late')
+          ..onSubmit();
+        expect(controller.text, '沙丘');
+        expect(submitted, hasLength(1));
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('a picture of a keyboard never opens it', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CustomKeyboard(
+            keyboardController: KeyboardController()..show(),
+            focusNode: FocusNode(),
+            isPreview: true,
+          ),
+        ),
+      );
+      expect(phoneKey, findsOneWidget);
+      expect(phone.log, isEmpty);
+    });
+
+    testWidgets('its page covers the whole screen', (tester) async {
+      await tester.pumpWidget(_keyboardApp(KeyboardController()..show()));
+      await tester.tap(phoneKey);
+      await tester.pump();
+      expect(tester.getSize(page), tester.getSize(find.byType(Scaffold)));
+    });
+
+    testWidgets('opens once each time the keyboard shows', (tester) async {
+      final controller = KeyboardController()..show();
       await tester.pumpWidget(_keyboardApp(controller));
+      await tester.pumpWidget(_keyboardApp(controller, recents: ['Dune']));
+      await tester.tap(find.text('a'));
       await tester.pump();
       await tester.tap(phoneKey);
       await tester.pump();
-      expect(opened.single.text, 'du');
-      expect(find.text('q'), findsNothing);
+      expect(phone.log, ['open']);
 
-      opened.single.onText('沙丘');
+      controller.hide(true);
       await tester.pump();
-      expect((controller.text, controller.cursor), ('沙丘', 2));
+      expect(phone.log, ['open', 'close']);
+
+      controller.show();
+      await tester.pump();
+      expect(phone.log, ['open', 'close', 'open']);
+      expect(page, findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      expect(phone.log, ['open', 'close', 'open', 'close']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Done and Back both close it', (tester) async {
+      for (final close in <Future<void> Function()>[
+        () => tester.tap(find.text('Done')),
+        () => _press(tester, [_escape]),
+      ]) {
+        final controller = KeyboardController()..show();
+        await tester.pumpWidget(_keyboardApp(controller));
+        await tester.pump();
+        expect(phone.isOpen, isTrue);
+        await close();
+        expect(phone.isOpen, isFalse);
+        await tester.pumpWidget(const SizedBox());
+      }
+      expect(phone.log, ['open', 'close', 'open', 'close']);
+    });
+
+    testWidgets('never opens for a password or the number pad', (tester) async {
+      for (final (purpose, obscured) in [
+        (InputPurpose.password, false),
+        (InputPurpose.text, true),
+        (InputPurpose.numeric, false),
+      ]) {
+        final controller = KeyboardController()..show();
+        await tester.pumpWidget(
+          _keyboardApp(controller, purpose: purpose, obscureText: obscured),
+        );
+        await tester.pump();
+        controller.setText('1234');
+        await tester.pump();
+        expect(phoneKey, findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }
+      expect(phone.log, isEmpty);
+    });
+
+    testWidgets('closes when the field turns into a password', (tester) async {
+      final controller = KeyboardController()..show();
+      await tester.pumpWidget(_keyboardApp(controller));
+      await tester.tap(phoneKey);
+      await tester.pump();
+      await tester.pumpWidget(_keyboardApp(controller, obscureText: true));
+      expect(phone.log, ['open', 'close']);
+      expect(page, findsNothing);
+      phone.openings.single.onText('late');
+      expect(controller.text, '');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an older keyboard closing leaves it to the newer one', (
+      tester,
+    ) async {
+      final first = KeyboardController()..show();
+      final second = KeyboardController();
+      Widget app({required bool showFirst}) => MaterialApp(
+        home: Column(
+          children: [
+            if (showFirst)
+              Expanded(
+                key: const ValueKey(1),
+                child: CustomKeyboard(
+                  keyboardController: first,
+                  focusNode: FocusNode(),
+                ),
+              ),
+            Expanded(
+              key: const ValueKey(2),
+              child: CustomKeyboard(
+                keyboardController: second,
+                focusNode: FocusNode(),
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(app(showFirst: true));
+      second.show();
+      await tester.pump();
+      expect(phone.log, ['open', 'close', 'open']);
+
+      // Still on screen, but the phone is typing somewhere else now.
+      phone.openings.first.onText('old');
+      first.setText('typed');
+      await tester.pump();
+      expect(first.text, 'typed');
+      await tester.pumpWidget(app(showFirst: false));
+      expect(phone.log, ['open', 'close', 'open']);
+
+      phone.openings.last.onText('new');
+      expect(second.text, 'new');
+      second.hide(false);
+      expect(phone.isOpen, isFalse);
+    });
+
+    testWidgets('its text replaces pinyin still being composed', (
+      tester,
+    ) async {
+      final composer = CustomKeyboard.composer = _FakeComposer();
+      final controller = KeyboardController()..show();
+      await tester.pumpWidget(
+        _keyboardApp(controller, locale: const Locale('zh')),
+      );
+      await tester.pumpAndSettle();
+      for (final letter in 'nihao'.split('')) {
+        await tester.tap(find.text(letter));
+        await tester.pump();
+      }
+      expect(find.text('你好'), findsOneWidget);
+
+      phone.openings.single.onText('沙丘');
+      await tester.pump();
+      expect(composer.isComposing, isFalse);
+      expect(find.text('你好'), findsNothing);
+      expect(controller.text, '沙丘');
       expect(_echo(tester), '沙丘\u{FFFC}');
 
-      opened.single.onSubmit();
-      await tester.pump();
-      expect(submitted, ['沙丘']);
-      expect(page, findsNothing);
+      await tester.tap(find.text('Done'));
+      expect(controller.text, '沙丘');
     });
 
     testWidgets('stays the same page while suggestions come and go', (
@@ -1240,12 +1425,13 @@ void main() {
       await tester.pump();
       await tester.tap(phoneKey);
       await tester.pump();
+      final state = tester.state(page);
       for (final text in ['x', '', 'y']) {
-        opened.first.onText(text);
+        phone.openings.single.onText(text);
         await tester.pump();
       }
       expect(controller.text, 'y');
-      expect(opened, hasLength(1));
+      expect(tester.state(page), same(state));
     });
 
     testWidgets('letters being typed reach the phone', (tester) async {
@@ -1259,10 +1445,12 @@ void main() {
       await tester.pump();
       await tester.tap(phoneKey);
       await tester.pump();
-      expect(opened.single.text, 'n');
+      expect(phone.openings.single.readText(), 'n');
     });
 
-    testWidgets('OK or Back returns to the keys', (tester) async {
+    testWidgets('OK or Back returns to the keys and keeps it open', (
+      tester,
+    ) async {
       final controller = KeyboardController()..show();
       await tester.pumpWidget(_keyboardApp(controller));
       await tester.pump();
@@ -1274,6 +1462,7 @@ void main() {
         await _press(tester, [close]);
         expect(page, findsNothing);
         expect(controller.isVisible, isTrue);
+        expect(phone.log, ['open']);
       }
     });
 
@@ -1370,6 +1559,38 @@ void main() {
       await tester.tap(find.text('a'));
       await tester.pump();
       expect(find.text(message), findsNothing);
+    });
+
+    testWidgets('an error while letters are composed stays quiet', (
+      tester,
+    ) async {
+      CustomKeyboard.composer = _FakeComposer();
+      final controller = KeyboardController()..show();
+      await tester.pumpWidget(
+        _keyboardApp(controller, locale: const Locale('zh')),
+      );
+      await tester.pump();
+      await tester.tap(microphone);
+      await tester.pump();
+      await tester.tap(find.text('n'));
+      await tester.pump();
+      voice.fail('late');
+      await tester.pump();
+      expect(find.text('late'), findsNothing);
+    });
+
+    testWidgets('a failed recognizer leaves its key only until it closes', (
+      tester,
+    ) async {
+      await pumpVoice(tester);
+      voice.isAvailable = false;
+      voice.notifyListeners();
+      await tester.pump();
+      expect(microphone, findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpVoice(tester);
+      expect(microphone, findsNothing);
     });
 
     testWidgets('a second press while it starts is ignored', (tester) async {

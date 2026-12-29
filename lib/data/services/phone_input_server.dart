@@ -4,126 +4,61 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-/// A page on the LAN that lets a phone type into a field on the TV, with the
-/// phone's own keyboard and its dictation. It answers only at a random path
-/// and shuts down when the TV closes it or ten minutes pass without typing.
+import 'phone_input_page_html.dart';
+
+export 'phone_input_page_html.dart' show PhoneInputStrings;
+
+/// The remote-control keys on the phone's page.
+enum PhoneKey { up, down, left, right, select, back, home }
+
+/// A page on the LAN that makes a phone a remote control, and lets it type into
+/// the field open on the TV with its own keyboard and dictation. It answers
+/// only at a secret path.
+///
+/// It runs whether or not a field is open. The page stays open on the phone and
+/// follows along as fields come and go, telling them apart by session id.
 class PhoneInputServer {
   PhoneInputServer({
-    required this.initialText,
-    required this.title,
-    required this.placeholder,
-    required this.submitLabel,
-    required this.closedMessage,
-    required this.onText,
-    required this.onSubmit,
-    required this.onTimeout,
-    this.idleLimit = const Duration(minutes: 10),
-  });
+    required String token,
+    required this.strings,
+    required this.onKey,
+    this.onPhoneChanged,
+  }) : path = '/$token';
 
-  final String initialText;
-  final String title;
-  final String placeholder;
-  final String submitLabel;
-  final String closedMessage;
+  /// Below the range systems hand out to outgoing connections.
+  static const defaultPort = 28096;
 
-  /// Gets all of the field's text each time it changes on the phone.
-  final void Function(String text) onText;
-  final void Function() onSubmit;
-  final void Function() onTimeout;
-  final Duration idleLimit;
+  /// Room for the field's text twice, before and after an edit.
+  static const _maxBodyBytes = 32 * 1024;
 
-  static const _maxBodyBytes = 16 * 1024;
+  /// An open page asks about once a second.
+  static const _phoneTimeout = Duration(seconds: 4);
 
-  final String path = '/${_randomToken()}';
+  final String path;
+  final PhoneInputStrings Function() strings;
+
+  /// Called for each key pressed on a phone, and again while it is held.
+  final void Function(PhoneKey key) onKey;
+
+  /// Called each time [phoneConnected] changes, also from within [close].
+  final void Function()? onPhoneChanged;
+
+  Future<void> _work = Future.value();
+  bool _open = false;
   HttpServer? _server;
-  Timer? _idle;
-  String? _text;
-  int _lastSequence = 0;
+  _Field? _field;
 
-  int? get port => _server?.port;
+  /// The last key taken from each phone.
+  final Map<String, int> _lastKeys = {};
+  Timer? _phone;
 
-  Future<void> start() async {
-    final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
-    _server = server;
-    server.listen(_handle);
-    _restartIdleTimer();
-  }
+  /// Null until started and once closed.
+  int? get port => _open ? _server?.port : null;
 
-  void close() {
-    _idle?.cancel();
-    _server?.close(force: true);
-    _server = null;
-  }
+  /// Whether a phone has the page open and in front.
+  bool get phoneConnected => _phone != null;
 
-  void _restartIdleTimer() {
-    _idle?.cancel();
-    _idle = Timer(idleLimit, () {
-      close();
-      onTimeout();
-    });
-  }
-
-  Future<void> _handle(HttpRequest request) async {
-    final response = request.response;
-    response.headers
-      ..set(HttpHeaders.cacheControlHeader, 'no-store')
-      ..set('Referrer-Policy', 'no-referrer');
-    var submitted = false;
-    if (request.uri.path != path) {
-      response.statusCode = HttpStatus.notFound;
-    } else if (request.method == 'GET') {
-      response
-        ..headers.contentType = ContentType.html
-        ..write(_page());
-    } else if (request.method == 'POST') {
-      final (status, submit) = await _accept(request);
-      response.statusCode = status;
-      submitted = submit;
-    } else {
-      response.statusCode = HttpStatus.methodNotAllowed;
-    }
-    try {
-      await response.close();
-    } catch (_) {}
-    // Submitting closes the keyboard and this server with it, so the phone
-    // gets its answer first.
-    if (submitted && _server != null) onSubmit();
-  }
-
-  Future<(int, bool)> _accept(HttpRequest request) async {
-    final int sequence;
-    final String text;
-    final bool submit;
-    try {
-      final body = BytesBuilder(copy: false);
-      // Throws when the phone drops off the network halfway through.
-      await for (final chunk in request) {
-        body.add(chunk);
-        if (body.length > _maxBodyBytes) {
-          return (HttpStatus.requestEntityTooLarge, false);
-        }
-      }
-      final json = jsonDecode(utf8.decode(body.takeBytes())) as Map;
-      sequence = json['sequence'] as int;
-      text = (json['text'] as String).replaceAll(RegExp(r'[\r\n]+'), ' ');
-      submit = json['submit'] == true;
-    } catch (_) {
-      return (HttpStatus.badRequest, false);
-    }
-    if (_server == null) return (HttpStatus.gone, false);
-    _restartIdleTimer();
-    // Requests can overtake each other, and an older one mustn't undo what a
-    // newer one typed.
-    if (sequence <= _lastSequence) return (HttpStatus.ok, false);
-    _lastSequence = sequence;
-    if (text != _text) {
-      _text = text;
-      onText(text);
-    }
-    return (HttpStatus.ok, submit);
-  }
-
-  static String _randomToken() {
+  static String newToken() {
     final random = Random.secure();
     return List.generate(
       16,
@@ -131,62 +66,207 @@ class PhoneInputServer {
     ).join();
   }
 
-  String _page() {
-    const escape = HtmlEscape();
-    // A closing tag inside the text would end the script early.
-    String script(String value) =>
-        jsonEncode(value).replaceAll('<', r'\u003c');
-    return '''
-<!doctype html>
-<html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Moonfin</title>
-<style>
-body{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:28rem;margin:1.5rem auto;padding:0 1rem}
-h2{font-size:1.1rem;font-weight:600}
-input,button{width:100%;margin:.5rem 0;padding:.8rem;box-sizing:border-box;font-size:1.1rem;border-radius:.6rem}
-input{background:#1d1f24;color:#fff;border:1px solid #3a3d45}
-button{background:#7c3aed;color:#fff;border:0}
-#msg{min-height:1.2rem;color:#fbbf24}
-</style></head><body>
-<h2>${escape.convert(title)}</h2>
-<form id="form">
-<input id="text" type="text" autofocus autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="${escape.convert(placeholder)}">
-<button>${escape.convert(submitLabel)}</button>
-</form>
-<div id="msg"></div>
-<script>
-const field = document.getElementById('text');
-const msg = document.getElementById('msg');
-field.value = ${script(_text ?? initialText)};
-field.setSelectionRange(field.value.length, field.value.length);
-let sequence = Date.now();
-async function send(submit) {
-  sequence = Math.max(sequence + 1, Date.now());
-  try {
-    const res = await fetch(location.pathname, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({sequence, text: field.value, submit})
+  /// Takes any free port when [port] is in use. May be called again after
+  /// [close], and keeps the attached field.
+  Future<void> start({int port = defaultPort}) {
+    _open = true;
+    return _queue(() => _start(port));
+  }
+
+  /// Completes once the port can be bound again.
+  Future<void> close() {
+    _open = false;
+    _setPhone(null);
+    return _queue(() async {
+      final server = _server;
+      _server = null;
+      await server?.close(force: true);
     });
-    msg.textContent = res.ok ? '' : ${script(closedMessage)};
-  } catch (e) {
-    msg.textContent = ${script(closedMessage)};
   }
+
+  /// Starting and closing wait for each other, or a restart would find its own
+  /// port taken.
+  Future<void> _queue(Future<void> Function() step) {
+    final done = _work.then((_) => step());
+    _work = done.catchError((_) {});
+    return done;
+  }
+
+  Future<void> _start(int port) async {
+    if (!_open || _server != null) return;
+    HttpServer server;
+    try {
+      server = await HttpServer.bind(InternetAddress.anyIPv4, port);
+    } on SocketException {
+      server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    }
+    // When closed meanwhile, the close waiting in line shuts it down.
+    _server = server;
+    server.listen(_handle);
+  }
+
+  /// The field phones type into from now on, replacing any earlier one.
+  /// Returns its handle for [detach].
+  ///
+  /// [onText] gets all of the field's text each time it changes on the phone.
+  /// [readText] has to return it from then on, or the phone's text jumps back.
+  Object attach({
+    required String Function() readText,
+    required void Function(String text) onText,
+    required void Function() onSubmit,
+  }) => _field = _Field(newToken(), readText, onText, onSubmit);
+
+  /// Does nothing when [field] is no longer the attached one.
+  void detach(Object field) {
+    if (identical(field, _field)) _field = null;
+  }
+
+  void _setPhone(Timer? timer) {
+    final changed = (_phone == null) != (timer == null);
+    _phone?.cancel();
+    _phone = timer;
+    if (changed) onPhoneChanged?.call();
+  }
+
+  Future<void> _handle(HttpRequest request) async {
+    final response = request.response;
+    response.headers
+      ..set(HttpHeaders.cacheControlHeader, 'no-store')
+      ..set('Referrer-Policy', 'no-referrer');
+    final isPage = request.uri.path == path;
+    final isState = request.uri.path == '$path/state';
+    final isKey = request.uri.path == '$path/key';
+    _Field? submitted;
+    final known = _open && (isPage || isState || isKey);
+    if (known) _setPhone(Timer(_phoneTimeout, () => _setPhone(null)));
+    if (!known) {
+      response.statusCode = HttpStatus.notFound;
+    } else if (request.method == 'GET' && !isKey) {
+      response
+        ..headers.contentType = isPage ? ContentType.html : ContentType.json
+        ..write(
+          isPage
+              ? phoneInputPageHtml(strings(), _state())
+              : jsonEncode(_state()),
+        );
+    } else if (request.method == 'POST' && isPage) {
+      final (status, submit, taken) = await _accept(request);
+      response.statusCode = status;
+      submitted = submit;
+      if (status == HttpStatus.conflict) {
+        response
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({..._state(), 'taken': taken}));
+      }
+    } else if (request.method == 'POST' && isKey) {
+      response.statusCode = await _acceptKey(request);
+    } else {
+      response.statusCode = HttpStatus.methodNotAllowed;
+    }
+    try {
+      await response.close();
+    } catch (_) {}
+    // Submitting may lead the app to close this server, so the phone gets its
+    // answer first. The field can be gone by then.
+    if (submitted != null && submitted == _field) submitted.onSubmit();
+  }
+
+  /// Returns the status, the field when it is to be submitted, and on a conflict
+  /// the last request taken from this phone, whose answer it may have missed.
+  Future<(int, _Field?, int?)> _accept(HttpRequest request) async {
+    final String session;
+    final String client;
+    final int sequence;
+    final String base;
+    final String text;
+    final bool submit;
+    try {
+      final json = await _readJson(request);
+      if (json == null) return (HttpStatus.requestEntityTooLarge, null, null);
+      session = json['session'] as String;
+      client = json['client'] as String;
+      sequence = json['sequence'] as int;
+      base = json['base'] as String;
+      text = _oneLine(json['text'] as String);
+      submit = json['submit'] == true;
+    } catch (_) {
+      return (HttpStatus.badRequest, null, null);
+    }
+    if (!_open) return (HttpStatus.gone, null, null);
+    // Typed for an earlier field, which this one must not receive. The body can
+    // take a while to arrive, so this looks only now.
+    final field = _field;
+    if (field == null || session != field.session) {
+      return (HttpStatus.conflict, null, null);
+    }
+    // Requests can overtake each other, and an older one mustn't undo what a
+    // newer one typed.
+    final last = field.lastSequences[client];
+    if (last != null && sequence <= last) return (HttpStatus.ok, null, null);
+    // An edit of anything but the text here now would undo what the TV or
+    // another phone typed. The phone makes it again on the current text.
+    final current = _oneLine(field.readText());
+    if (current != base && current != text) {
+      return (HttpStatus.conflict, null, last);
+    }
+    field.lastSequences[client] = sequence;
+    if (text != current) field.onText(text);
+    return (HttpStatus.ok, submit ? field : null, null);
+  }
+
+  Future<int> _acceptKey(HttpRequest request) async {
+    final String client;
+    final int sequence;
+    final PhoneKey key;
+    try {
+      final json = await _readJson(request);
+      if (json == null) return HttpStatus.requestEntityTooLarge;
+      client = json['client'] as String;
+      sequence = json['sequence'] as int;
+      key = PhoneKey.values.byName(json['key'] as String);
+    } catch (_) {
+      return HttpStatus.badRequest;
+    }
+    if (!_open) return HttpStatus.gone;
+    // One that was overtaken is too late to act on.
+    final last = _lastKeys[client];
+    if (last != null && sequence <= last) return HttpStatus.ok;
+    _lastKeys[client] = sequence;
+    onKey(key);
+    return HttpStatus.ok;
+  }
+
+  /// Null when the body is too large. Throws when it isn't a JSON object, or
+  /// the phone drops off the network halfway through.
+  Future<Map<String, dynamic>?> _readJson(HttpRequest request) async {
+    final body = BytesBuilder(copy: false);
+    await for (final chunk in request) {
+      body.add(chunk);
+      if (body.length > _maxBodyBytes) return null;
+    }
+    return jsonDecode(utf8.decode(body.takeBytes())) as Map<String, dynamic>;
+  }
+
+  Map<String, String?> _state() {
+    final field = _field;
+    return {
+      'session': field?.session,
+      'text': field == null ? '' : _oneLine(field.readText()),
+    };
+  }
+
+  static String _oneLine(String text) =>
+      text.replaceAll(RegExp(r'[\r\n]+'), ' ');
 }
-// The TV follows along as the phone types, and waits while its keyboard is
-// still turning pinyin into characters.
-let composing = false;
-field.addEventListener('compositionstart', () => { composing = true; });
-field.addEventListener('compositionend', () => { composing = false; send(false); });
-field.addEventListener('input', () => { if (!composing) send(false); });
-document.getElementById('form').addEventListener('submit', (event) => {
-  event.preventDefault();
-  field.blur();
-  send(true);
-});
-</script>
-</body></html>
-''';
-  }
+
+class _Field {
+  _Field(this.session, this.readText, this.onText, this.onSubmit);
+
+  final String session;
+  final String Function() readText;
+  final void Function(String text) onText;
+  final void Function() onSubmit;
+
+  /// The last request taken from each phone. They count separately.
+  final Map<String, int> lastSequences = {};
 }

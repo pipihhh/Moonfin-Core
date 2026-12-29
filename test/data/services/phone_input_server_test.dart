@@ -9,40 +9,61 @@ void main() {
   const initialText = 'He said "hi" </script><b>x</b> \u4e2d\u6587 \\ \'q\'';
   const title = 'Type <i>&"here"</i>';
 
+  late String fieldText;
   late List<String> texts;
+  late List<PhoneKey> keys;
   late int submits;
-  late int timeouts;
   late HttpClient client;
   late PhoneInputServer server;
+  late Object field;
 
-  PhoneInputServer build({
-    Duration idleLimit = const Duration(minutes: 10),
-    void Function()? onSubmit,
-    void Function()? onTimeout,
-  }) => PhoneInputServer(
-    initialText: initialText,
-    title: title,
-    placeholder: 'Type "x"',
-    submitLabel: 'Done',
-    closedMessage: 'Closed </script>',
-    idleLimit: idleLimit,
-    onText: texts.add,
+  PhoneInputServer build({String? token, void Function()? onPhoneChanged}) =>
+      PhoneInputServer(
+        token: token ?? PhoneInputServer.newToken(),
+        strings: () => const PhoneInputStrings(
+          title: title,
+          idleTitle: 'Idle <i>',
+          idleHint: 'Hint </script>',
+          placeholder: 'Type "x"',
+          submitLabel: 'Done',
+          clearLabel: 'Clear "all"',
+          connectedLabel: 'Connected',
+          lostMessage: 'Lost </script>',
+          upLabel: 'Up',
+          downLabel: 'Down',
+          leftLabel: 'Left',
+          rightLabel: 'Right',
+          selectLabel: 'Select',
+          backLabel: 'Back <b>',
+          homeLabel: 'Home',
+        ),
+        onKey: keys.add,
+        onPhoneChanged: onPhoneChanged,
+      );
+
+  Object attach({void Function()? onSubmit}) => server.attach(
+    readText: () => fieldText,
+    onText: (text) {
+      fieldText = text;
+      texts.add(text);
+    },
     onSubmit: onSubmit ?? () => submits++,
-    onTimeout: onTimeout ?? () => timeouts++,
   );
 
   setUp(() async {
+    fieldText = initialText;
     texts = [];
+    keys = [];
     submits = 0;
-    timeouts = 0;
     client = HttpClient();
     server = build();
-    await server.start();
+    field = attach();
+    await server.start(port: 0);
   });
 
-  tearDown(() {
+  tearDown(() async {
     client.close(force: true);
-    server.close();
+    await server.close();
   });
 
   Future<(int, String, HttpHeaders)> send(
@@ -66,28 +87,73 @@ void main() {
     return (response.statusCode, text, response.headers);
   }
 
-  Future<int> post(int sequence, String text, {bool submit = false}) async {
-    final (status, _, _) = await send(
-      'POST',
-      body: jsonEncode({'sequence': sequence, 'text': text, 'submit': submit}),
+  Future<Map<String, dynamic>> state() async {
+    final (status, body, headers) = await send(
+      'GET',
+      path: '${server.path}/state',
     );
-    return status;
+    expect(status, HttpStatus.ok);
+    expect(headers.contentType?.mimeType, 'application/json');
+    expect(headers.value(HttpHeaders.cacheControlHeader), 'no-store');
+    expect(headers.value('access-control-allow-origin'), isNull);
+    return jsonDecode(body) as Map<String, dynamic>;
   }
 
-  /// The value the page's script puts in the field.
-  Future<String> fieldValue() async {
+  Future<(int, String)> postTo(
+    String? session,
+    int sequence,
+    String text, {
+    String base = '',
+    String phone = 'phone',
+    bool submit = false,
+  }) async {
+    final (status, body, _) = await send(
+      'POST',
+      body: jsonEncode({
+        'session': session,
+        'client': phone,
+        'sequence': sequence,
+        'base': base,
+        'text': text,
+        'submit': submit,
+      }),
+    );
+    return (status, body);
+  }
+
+  /// Sends an edit of the text the field has now.
+  Future<int> post(
+    int sequence,
+    String text, {
+    String phone = 'phone',
+    bool submit = false,
+  }) async {
+    final now = await state();
+    return (await postTo(
+      now['session'] as String?,
+      sequence,
+      text,
+      base: now['text'] as String,
+      phone: phone,
+      submit: submit,
+    )).$1;
+  }
+
+  /// What the page's script starts from.
+  Future<Object?> pageState() async {
     final (_, page, _) = await send('GET');
     final literal = RegExp(
-      r'^field\.value = (.*);$',
+      r'^take\((.*), true\);$',
       multiLine: true,
     ).firstMatch(page)!.group(1)!;
-    return jsonDecode(literal) as String;
+    return jsonDecode(literal);
   }
 
-  test('answers only at its own random path and to GET and POST', () async {
+  test('answers only at its secret path and to GET and POST', () async {
     expect(server.path, matches(RegExp(r'^/[0-9a-f]{32}$')));
-    expect(build().path, isNot(server.path));
-    for (final path in ['/', '/favicon.ico', '${server.path}x']) {
+    expect(PhoneInputServer.newToken(), isNot(PhoneInputServer.newToken()));
+    expect(build(token: 'abc').path, '/abc');
+    for (final path in ['/', '/favicon.ico', '${server.path}x', '/state']) {
       expect((await send('GET', path: path)).$1, HttpStatus.notFound);
       expect(
         (await send(
@@ -99,6 +165,10 @@ void main() {
       );
     }
     expect((await send('PUT')).$1, HttpStatus.methodNotAllowed);
+    expect(
+      (await send('POST', path: '${server.path}/state', body: '{}')).$1,
+      HttpStatus.methodNotAllowed,
+    );
     expect(texts, isEmpty);
     expect(submits, 0);
   });
@@ -112,9 +182,14 @@ void main() {
     expect(headers.value('Referrer-Policy'), 'no-referrer');
     expect('</script>'.allMatches(page), hasLength(1));
     expect(page, isNot(contains('<b>x</b>')));
-    expect(page, isNot(contains('<i>')));
-    expect(page, contains('<h2>${const HtmlEscape().convert(title)}</h2>'));
-    expect(await fieldValue(), initialText);
+    expect(page, isNot(contains('<i>&')));
+    expect(page, contains('Hint &lt;'));
+    expect(page, contains('aria-label="Clear &quot;all&quot;"'));
+    // The phone may have no internet.
+    expect(page, isNot(matches(RegExp(r'(src|href)="(?!data:)'))));
+    expect(page, contains('>${const HtmlEscape().convert(title)}</h1>'));
+    expect(await pageState(), await state());
+    expect((await state())['text'], initialText);
   });
 
   test('passes on typed text, and an older request cannot undo it', () async {
@@ -125,43 +200,48 @@ void main() {
 
     expect(texts, ['ab', 'a b']);
     expect(submits, 0);
-    expect(await fieldValue(), 'a b');
+    expect((await state())['text'], 'a b');
   });
 
   test('submits after the phone has its answer', () async {
-    server.close();
     final submitted = Completer<void>();
-    // What the keyboard does: submitting closes the server with it.
-    server = build(
+    attach(
       onSubmit: () {
         server.close();
         submitted.complete();
       },
     );
-    await server.start();
 
     expect(await post(1, 'done', submit: true), HttpStatus.ok);
     await submitted.future.timeout(const Duration(seconds: 5));
     expect(texts, ['done']);
   });
 
-  test('turns down a body that is too large or not the JSON it takes', () async {
-    expect(await post(1, 'a' * (16 * 1024)), HttpStatus.requestEntityTooLarge);
-    for (final body in [
-      'not json',
-      '[]',
-      '{"text":"a"}',
-      '{"sequence":"1","text":"a"}',
-      '{"sequence":1,"text":2}',
-    ]) {
+  test(
+    'turns down a body that is too large or not the JSON it takes',
+    () async {
       expect(
-        (await send('POST', body: body)).$1,
-        HttpStatus.badRequest,
-        reason: body,
+        await post(1, 'a' * (32 * 1024)),
+        HttpStatus.requestEntityTooLarge,
       );
-    }
-    expect(texts, isEmpty);
-  });
+      for (final body in [
+        'not json',
+        '[]',
+        '{"sequence":1,"text":"a"}',
+        '{"session":"s","sequence":1,"text":"a"}',
+        '{"session":"s","client":"c","sequence":1,"text":"a"}',
+        '{"session":"s","client":"c","sequence":"1","base":"","text":"a"}',
+        '{"session":"s","client":"c","sequence":1,"base":"","text":2}',
+      ]) {
+        expect(
+          (await send('POST', body: body)).$1,
+          HttpStatus.badRequest,
+          reason: body,
+        );
+      }
+      expect(texts, isEmpty);
+    },
+  );
 
   test('shrugs off a phone that drops out while sending', () async {
     final phone = await Socket.connect('127.0.0.1', server.port!);
@@ -177,19 +257,278 @@ void main() {
     expect(texts, ['a']);
   });
 
-  test('closes itself once nothing has been typed for a while', () async {
-    server.close();
-    final timedOut = Completer<void>();
-    server = build(
-      idleLimit: const Duration(milliseconds: 300),
-      onTimeout: timedOut.complete,
+  test('shows what is typed on the TV, on one line', () async {
+    final before = await state();
+    fieldText = 'typed on\nthe TV';
+
+    expect(await state(), {
+      'session': before['session'],
+      'text': 'typed on the TV',
+    });
+    expect(texts, isEmpty);
+  });
+
+  test('has nothing to type into while no field is attached', () async {
+    final old = (await state())['session'] as String;
+    server.detach(field);
+
+    expect(await state(), {'session': null, 'text': ''});
+    expect(await pageState(), await state());
+    final (status, body) = await postTo(old, 1, 'late', submit: true);
+    expect(status, HttpStatus.conflict);
+    expect(jsonDecode(body), {...await state(), 'taken': null});
+    expect(texts, isEmpty);
+    expect(submits, 0);
+  });
+
+  test('takes nothing meant for an earlier field', () async {
+    final old = (await state())['session'] as String;
+    attach();
+    fieldText = 'new field';
+
+    final (status, body) = await postTo(old, 1, 'old field', submit: true);
+
+    expect(status, HttpStatus.conflict);
+    expect(jsonDecode(body), {...await state(), 'taken': null});
+    expect((await state())['session'], isNot(old));
+    // The earlier keyboard closing late leaves the new field alone.
+    server.detach(field);
+    expect((await state())['text'], 'new field');
+    expect(texts, isEmpty);
+    expect(submits, 0);
+  });
+
+  test('drops a request whose field went away while it arrived', () async {
+    final body = jsonEncode({
+      'session': (await state())['session'],
+      'client': 'phone',
+      'sequence': 1,
+      'base': '',
+      'text': 'late',
+      'submit': true,
+    });
+    final phone = await Socket.connect('127.0.0.1', server.port!);
+    addTearDown(phone.destroy);
+    phone.write(
+      'POST ${server.path} HTTP/1.1\r\nHost: tv\r\nConnection: close\r\n'
+      'Content-Length: ${body.length}\r\n\r\n${body.substring(0, 20)}',
     );
-    await server.start();
-    final port = server.port!;
+    await phone.flush();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    server.detach(field);
+    attach();
+    phone.write(body.substring(20));
 
-    await timedOut.future.timeout(const Duration(seconds: 5));
+    final answer = await utf8
+        .decodeStream(phone)
+        .timeout(const Duration(seconds: 5));
+    expect(answer, startsWith('HTTP/1.1 409'));
+    expect(texts, isEmpty);
+    expect(submits, 0);
+  });
 
-    expect(server.port, isNull);
+  Future<int> press(Object? key, int sequence, {String phone = 'phone'}) async {
+    final (status, _, _) = await send(
+      'POST',
+      path: '${server.path}/key',
+      body: jsonEncode({'client': phone, 'sequence': sequence, 'key': key}),
+    );
+    return status;
+  }
+
+  test('passes on every key, with or without a field open', () async {
+    var sequence = 0;
+    for (final key in PhoneKey.values) {
+      expect(await press(key.name, ++sequence), HttpStatus.ok);
+    }
+    expect(keys, PhoneKey.values);
+
+    server.detach(field);
+    expect(await press('back', ++sequence), HttpStatus.ok);
+    expect(keys.last, PhoneKey.back);
+    expect(texts, isEmpty);
+    expect(submits, 0);
+  });
+
+  test('orders keys on their own, for each phone', () async {
+    expect(await post(50, 'typed', phone: 'a'), HttpStatus.ok);
+    expect(await press('up', 2, phone: 'a'), HttpStatus.ok);
+    expect(await press('down', 1, phone: 'a'), HttpStatus.ok);
+    expect(await press('down', 2, phone: 'a'), HttpStatus.ok);
+    expect(await press('left', 1, phone: 'b'), HttpStatus.ok);
+    expect(await post(51, 'typed on', phone: 'a'), HttpStatus.ok);
+
+    expect(keys, [PhoneKey.up, PhoneKey.left]);
+    expect(texts, ['typed', 'typed on']);
+  });
+
+  test('turns down anything that is not a key', () async {
+    for (final key in ['play', 'UP', '', 1, null]) {
+      expect(await press(key, 1), HttpStatus.badRequest, reason: '$key');
+    }
+    expect(await press('a' * (32 * 1024), 1), HttpStatus.requestEntityTooLarge);
+    expect(
+      (await send('POST', path: '${server.path}/key', body: '[]')).$1,
+      HttpStatus.badRequest,
+    );
+    expect(
+      (await send('GET', path: '${server.path}/key')).$1,
+      HttpStatus.methodNotAllowed,
+    );
+    expect(
+      (await send('POST', path: '/key', body: '{}')).$1,
+      HttpStatus.notFound,
+    );
+    expect(keys, isEmpty);
+  });
+
+  test('tells when a phone comes and goes', () async {
+    await server.close();
+    final changes = <bool>[];
+    server = build(onPhoneChanged: () => changes.add(server.phoneConnected));
+    await server.start(port: 0);
+    expect((await send('GET', path: '/other')).$1, HttpStatus.notFound);
+    expect(server.phoneConnected, isFalse);
+
+    await state();
+    await state();
+    expect(changes, [true]);
+    await Future<void>.delayed(const Duration(milliseconds: 4500));
+    expect(changes, [true, false]);
+
+    await state();
+    await server.close();
+    expect(changes, [true, false, true, false]);
+  });
+
+  test('orders the requests of each phone on its own', () async {
+    expect(await post(1700000000000, 'one', phone: 'a'), HttpStatus.ok);
+    expect(await post(1, 'two', phone: 'b'), HttpStatus.ok);
+    expect(await post(1700000000001, 'three', phone: 'a'), HttpStatus.ok);
+    expect(await post(1, 'late', phone: 'b'), HttpStatus.ok);
+
+    expect(texts, ['one', 'two', 'three']);
+  });
+
+  test('turns down an edit of text that has changed since', () async {
+    final session = (await state())['session'] as String;
+    fieldText = 'abc';
+    expect((await postTo(session, 1, 'abcd', base: 'abc')).$1, HttpStatus.ok);
+    fieldText = 'abcdZ';
+
+    final (status, body) = await postTo(
+      session,
+      2,
+      'abcde',
+      base: 'abcd',
+      submit: true,
+    );
+
+    expect(status, HttpStatus.conflict);
+    expect(jsonDecode(body), {...await state(), 'taken': 1});
+    expect(fieldText, 'abcdZ');
+    expect(submits, 0);
+    // Another phone is held to the same.
+    expect(
+      (await postTo(session, 1, 'x', base: 'abc', phone: 'b')).$1,
+      HttpStatus.conflict,
+    );
+    expect(
+      (await postTo(session, 3, 'abcdZe', base: 'abcdZ', submit: true)).$1,
+      HttpStatus.ok,
+    );
+    expect(texts, ['abcd', 'abcdZe']);
+    expect(submits, 1);
+  });
+
+  test('takes a retry of an edit that did arrive, and one-line text', () async {
+    final session = (await state())['session'] as String;
+    fieldText = 'a\nb';
+    expect((await postTo(session, 1, 'a bc', base: 'a b')).$1, HttpStatus.ok);
+    expect(
+      (await postTo(session, 2, 'a bc', base: 'a b', submit: true)).$1,
+      HttpStatus.ok,
+    );
+    expect(texts, ['a bc']);
+    expect(submits, 1);
+  });
+
+  /// A port that was free a moment ago.
+  Future<int> freePort() async {
+    final socket = await ServerSocket.bind(InternetAddress.anyIPv4, 0);
+    final port = socket.port;
+    await socket.close();
+    return port;
+  }
+
+  test('uses the port it is given, or a free one when it is taken', () async {
+    expect(PhoneInputServer.defaultPort, 28096);
+    final port = await freePort();
+    final first = build();
+    final second = build();
+    addTearDown(first.close);
+    addTearDown(second.close);
+
+    await first.start(port: port);
+    await second.start(port: port);
+
+    expect(first.port, port);
+    expect(second.port, allOf(isNotNull, isNot(port)));
+  });
+
+  test('comes back at the same address under a connected phone', () async {
+    final port = await freePort();
+    final token = PhoneInputServer.newToken();
+    await server.close();
+    for (var i = 0; i < 5; i++) {
+      server = build(token: token);
+      await server.start(port: port);
+      expect(server.port, port);
+      // Keeps its connection open after the answer, as a phone's browser does.
+      final phone = await Socket.connect('127.0.0.1', port);
+      addTearDown(phone.destroy);
+      final answered = Completer<void>();
+      final dropped = Completer<void>();
+      phone.listen(
+        (_) => answered.isCompleted ? null : answered.complete(),
+        onDone: dropped.complete,
+      );
+      phone.write('GET /$token/state HTTP/1.1\r\nHost: tv\r\n\r\n');
+      await answered.future.timeout(const Duration(seconds: 5));
+      expect(dropped.isCompleted, isFalse);
+      // A new client, as this one would try its dropped connection again.
+      client.close(force: true);
+      client = HttpClient();
+      expect((await state())['session'], isNull);
+
+      await server.close();
+      await dropped.future.timeout(const Duration(seconds: 5));
+    }
+  });
+
+  test('restarts at once with the same port and field', () async {
+    final port = await freePort();
+    await server.close();
+    await server.start(port: port);
+    final before = await state();
+    client.close(force: true);
+    client = HttpClient();
+
+    unawaited(server.close());
+    await server.start(port: port);
+
+    expect(server.port, port);
+    expect(await state(), before);
+  });
+
+  test('leaves nothing listening when closed while starting', () async {
+    final port = await freePort();
+    final other = build();
+    final starting = other.start(port: port);
+    await other.close();
+    await starting;
+
+    expect(other.port, isNull);
     await expectLater(
       Socket.connect('127.0.0.1', port),
       throwsA(isA<SocketException>()),
@@ -200,12 +539,12 @@ void main() {
     final port = server.port!;
     (await Socket.connect('127.0.0.1', port)).destroy();
 
-    server.close();
+    await server.close();
 
+    expect(server.port, isNull);
     await expectLater(
       Socket.connect('127.0.0.1', port),
       throwsA(isA<SocketException>()),
     );
-    expect(timeouts, 0);
   });
 }

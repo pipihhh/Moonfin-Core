@@ -331,7 +331,7 @@ class CustomKeyboard extends StatefulWidget {
   static KeyboardVoice? voice;
 
   /// Null where a phone can't reach the app, which hides the phone key.
-  static KeyboardPhonePageBuilder? phonePageBuilder;
+  static KeyboardPhone? phone;
 
   /// Whether the last field was left typing Chinese, so the next one starts
   /// the same way. Null until the key is used, when the app language decides.
@@ -341,13 +341,17 @@ class CustomKeyboard extends StatefulWidget {
   /// show another one, which must leave them alone when it goes.
   static CustomKeyboardState? _inputUser;
 
+  /// The keyboard [phone] is open for. An older one closing must not close it.
+  static CustomKeyboardState? _phoneUser;
+
   @visibleForTesting
   static void resetInputs() {
     composer = null;
     voice = null;
-    phonePageBuilder = null;
+    phone = null;
     _composeChoice = null;
     _inputUser = null;
+    _phoneUser = null;
   }
 
   final KeyboardController keyboardController;
@@ -358,6 +362,12 @@ class CustomKeyboard extends StatefulWidget {
   final List<String> recentSuggestions;
   final bool obscureText;
 
+  /// Only a picture of a keyboard, so a phone has nothing to type into.
+  final bool isPreview;
+
+  /// Opens on the phone key's page instead of the keys.
+  final bool startOnPhone;
+
   const CustomKeyboard({
     super.key,
     required this.keyboardController,
@@ -367,6 +377,8 @@ class CustomKeyboard extends StatefulWidget {
     this.suggestionsBuilder,
     this.recentSuggestions = const [],
     this.obscureText = false,
+    this.isPreview = false,
+    this.startOnPhone = false,
   });
 
   @override
@@ -400,7 +412,12 @@ class CustomKeyboardState extends State<CustomKeyboard> {
   // Counts up when a dictation ends, so words it still hears are dropped.
   int _dictation = 0;
   bool _dictationStarting = false;
+  // Kept while open, so a failing recognizer doesn't move the keys.
+  final bool _voiceFailed = !(CustomKeyboard.voice?.isAvailable ?? true);
   bool _insertingHeard = false;
+
+  // Set while this keyboard is showing and allows phone input.
+  KeyboardPhone? _phone;
 
   KeyboardLayoutVariant _layoutVariant = KeyboardLayoutVariant.qwerty;
 
@@ -434,6 +451,7 @@ class CustomKeyboardState extends State<CustomKeyboard> {
 
   bool get _canDictate =>
       CustomKeyboard.voice != null &&
+      !_voiceFailed &&
       !_isPassword &&
       const {
         InputPurpose.text,
@@ -443,7 +461,7 @@ class CustomKeyboardState extends State<CustomKeyboard> {
   // The phone's page travels over the network in the clear, which is no way
   // to send a password.
   bool get _canUsePhone =>
-      CustomKeyboard.phonePageBuilder != null &&
+      CustomKeyboard.phone != null &&
       !_isPassword &&
       !_usesNumberPad;
 
@@ -569,6 +587,7 @@ class CustomKeyboardState extends State<CustomKeyboard> {
   @override
   void initState() {
     super.initState();
+    _phoneOpen.value = widget.startOnPhone;
     _activeType = ValueNotifier<KeyboardType>(widget.keyboardType);
     _selectedCol.value = _homeCol;
     widget.keyboardController.dismissPopup = _dismissPopup;
@@ -595,11 +614,13 @@ class CustomKeyboardState extends State<CustomKeyboard> {
               'zh',
               'yue',
             }.contains(Localizations.maybeLocaleOf(context)?.languageCode));
+    _syncPhone();
   }
 
   @override
   void didUpdateWidget(CustomKeyboard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _syncPhone();
     if (oldWidget.keyboardType != widget.keyboardType) {
       _activeType.value = widget.keyboardType;
       _resetSelection();
@@ -622,7 +643,9 @@ class CustomKeyboardState extends State<CustomKeyboard> {
   }
 
   void _onControllerChanged() {
+    _syncPhone();
     if (!widget.keyboardController.isVisible) {
+      _phoneOpen.value = false;
       _stopInputs();
       return;
     }
@@ -844,6 +867,7 @@ class CustomKeyboardState extends State<CustomKeyboard> {
         CustomKeyboard._composeChoice = _composes.value = !_composes.value;
       case 'PHONE':
         _endDictation();
+        if (CustomKeyboard._phoneUser != this) _openPhone();
         _phoneOpen.value = true;
       case 'MIC':
         unawaited(_toggleVoice());
@@ -927,7 +951,8 @@ class CustomKeyboardState extends State<CustomKeyboard> {
         _insertingHeard = false;
       },
       onError: (message) {
-        if (dictation == _dictation) _notice.value = message;
+        // Someone typing pinyin has moved on from speaking.
+        if (dictation == _dictation && !_isComposing) _notice.value = message;
       },
     );
     _dictationStarting = false;
@@ -952,6 +977,52 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     if (CustomKeyboard._inputUser != this) return;
     CustomKeyboard.composer?.reset();
     CustomKeyboard._inputUser = null;
+  }
+
+  /// Lets the phone type into this field once each time the keyboard shows,
+  /// until the keyboard goes.
+  void _syncPhone() {
+    final offered =
+        widget.keyboardController.isVisible &&
+        _canUsePhone &&
+        !widget.isPreview;
+    if (offered == (_phone != null)) return;
+    offered ? _openPhone() : _closePhone();
+  }
+
+  void _openPhone() {
+    CustomKeyboard._phoneUser?._phone?.close();
+    CustomKeyboard._phoneUser = this;
+    _phone = CustomKeyboard.phone
+      ?..open(
+        readText: () => widget.keyboardController.text,
+        onText: _onPhoneText,
+        onSubmit: () {
+          if (CustomKeyboard._phoneUser == this) {
+            widget.keyboardController.hide(true);
+          }
+        },
+      );
+  }
+
+  void _closePhone() {
+    final phone = _phone;
+    _phone = null;
+    if (CustomKeyboard._phoneUser != this) return;
+    CustomKeyboard._phoneUser = null;
+    phone?.close();
+  }
+
+  void _onPhoneText(String text) {
+    // It can still be on its way when the keyboard closes.
+    if (CustomKeyboard._phoneUser != this) return;
+    // The phone sends the whole text, so letters still being composed here
+    // have no place in it.
+    if (_isComposing) {
+      _composer!.reset();
+      _onComposed();
+    }
+    widget.keyboardController.setText(text);
   }
 
   Future<void> _pasteFromClipboard() async {
@@ -1274,7 +1345,6 @@ class CustomKeyboardState extends State<CustomKeyboard> {
   }
 
   Widget _buildKeyboard(List<_KeyboardChip> chips) {
-    final phonePage = CustomKeyboard.phonePageBuilder;
     return _KeyboardView(
       layout: _currentLayout,
       numberPad: _usesNumberPad,
@@ -1286,14 +1356,6 @@ class CustomKeyboardState extends State<CustomKeyboard> {
       composes: _composer != null,
       listening: CustomKeyboard.voice?.isListening ?? false,
       notice: _notice.value,
-      phonePage: _phoneOpen.value && phonePage != null
-          ? phonePage(
-              context,
-              text: widget.keyboardController.text,
-              onText: widget.keyboardController.setText,
-              onSubmit: () => widget.keyboardController.hide(true),
-            )
-          : null,
       text: widget.keyboardController.text,
       cursor: widget.keyboardController.cursor,
       obscureText: widget.obscureText,
@@ -1345,7 +1407,6 @@ class CustomKeyboardState extends State<CustomKeyboard> {
               _alternateOptions,
               _alternateIndex,
               _composes,
-              _phoneOpen,
               _notice,
               CustomKeyboard.voice,
             ]),
@@ -1353,7 +1414,7 @@ class CustomKeyboardState extends State<CustomKeyboard> {
           ),
         );
 
-        return SizedBox.expand(
+        final keyboard = SizedBox.expand(
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onTap: () {
@@ -1371,6 +1432,25 @@ class CustomKeyboardState extends State<CustomKeyboard> {
               ),
             ),
           ),
+        );
+        return ValueListenableBuilder<bool>(
+          valueListenable: _phoneOpen,
+          builder: (context, phoneOpen, _) {
+            final showsPhone = phoneOpen && _canUsePhone;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                // Kept, since the remote's keys still come in through it.
+                Offstage(offstage: showsPhone, child: keyboard),
+                if (showsPhone)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _phoneOpen.value = false,
+                    child: CustomKeyboard.phone!.buildPage(context),
+                  ),
+              ],
+            );
+          },
         );
       },
     );
@@ -1410,6 +1490,7 @@ class CustomKeyboardState extends State<CustomKeyboard> {
     _cancelSelectHold();
     _dismissAlternates();
     if (widget.keyboardController.isVisible) _stopInputs();
+    _closePhone();
     _suggestionsDebounce?.cancel();
     widget.keyboardController.removeListener(_onControllerChanged);
     _selectedRow.dispose();
@@ -1631,7 +1712,6 @@ class _KeyboardView extends StatelessWidget {
   final bool composes;
   final bool listening;
   final String? notice;
-  final Widget? phonePage;
   final _KeyboardPalette palette;
   final void Function(int row, int col) onKeyTapped;
   final void Function(int row, int col) onKeyLongPressed;
@@ -1657,7 +1737,6 @@ class _KeyboardView extends StatelessWidget {
     required this.composes,
     required this.listening,
     required this.notice,
-    required this.phonePage,
     required this.palette,
     required this.onKeyTapped,
     required this.onKeyLongPressed,
@@ -1722,17 +1801,7 @@ class _KeyboardView extends StatelessWidget {
             SizedBox(height: 32, child: _buildSuggestions()),
           ],
           const SizedBox(height: 16),
-          if (phonePage != null)
-            // Keyed because the suggestions above come and go with the text the
-            // phone sends, and rebuilding the page would drop the phone.
-            SizedBox(
-              key: const ValueKey('phonePage'),
-              width: _width,
-              height: layout.length * _row + (layout.length - 1) * _rowGap,
-              child: phonePage,
-            )
-          else
-            numberPad ? _buildPad() : _buildKeys(),
+          numberPad ? _buildPad() : _buildKeys(),
         ],
       ),
     );

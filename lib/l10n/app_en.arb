@@ -21118,25 +21118,73 @@
     "@keyboardListening": {
         "description": "On-screen keyboard: shown while it takes dictation"
     },
+    "kidsShowsSayItOnPhone": "Say it on a phone",
+    "@kidsShowsSayItOnPhone": {
+        "description": "Kids Mode button on a TV without voice, opening typing from a phone"
+    },
+    "voiceNotWorkingUsePhone": "Voice isn't working on this TV. Press the phone key and speak on your phone.",
+    "@voiceNotWorkingUsePhone": {
+        "description": "Shown on a TV when the device's speech recognizer fails"
+    },
+    "voiceNothingHeardUsePhone": "No speech heard. Press the phone key and speak on your phone.",
+    "@voiceNothingHeardUsePhone": {
+        "description": "Shown on a TV when listening ends with nothing heard"
+    },
+    "phoneRemoteTitle": "Phone remote and typing",
+    "@phoneRemoteTitle": {
+        "description": "Heading next to the QR code on the TV, and the setting that opens it. The phone's page has keys like a remote and a text box"
+    },
     "phoneInputTitle": "Type on your phone",
     "@phoneInputTitle": {
-        "description": "Heading of the TV keyboard's phone page, on the TV and on the phone"
-    },
-    "phoneInputHint": "Scan this code with a phone on the same Wi-Fi. What you type or dictate there appears here.\nPress OK or Back to return to the keyboard.",
-    "@phoneInputHint": {
-        "description": "Instructions next to the QR code on the TV keyboard's phone page"
+        "description": "Heading on the phone while the TV has a text box to type into"
     },
     "phoneInputPlaceholder": "Type here",
     "@phoneInputPlaceholder": {
         "description": "Placeholder of the text box on the phone"
     },
-    "phoneInputClosed": "The TV closed this page. Open it again from the TV's keyboard.",
-    "@phoneInputClosed": {
-        "description": "Shown on the phone and the TV once the TV keyboard's phone page has closed"
+    "phoneInputIdleTitle": "Open a text box on the TV",
+    "@phoneInputIdleTitle": {
+        "description": "Heading on the phone while the TV has nothing to type into"
+    },
+    "phoneInputIdleHint": "Go to a search box or another text box and press OK, and you can type here. Enter passwords and PINs on the TV with the arrow keys.",
+    "@phoneInputIdleHint": {
+        "description": "Shown on the phone under phoneInputIdleTitle"
+    },
+    "phoneInputConnectedToTv": "Connected to the TV",
+    "@phoneInputConnectedToTv": {
+        "description": "Status on the phone while the TV answers"
+    },
+    "phoneInputLost": "The TV isn't answering. Check that Moonfin is open on it and that this phone is on the same Wi-Fi. This page reconnects by itself.",
+    "@phoneInputLost": {
+        "description": "Shown on the phone while the TV doesn't answer"
+    },
+    "phoneInputStepScan": "Connect your phone to the same Wi-Fi as this TV, then scan the code.",
+    "@phoneInputStepScan": {
+        "description": "First of three steps next to the QR code on the TV"
+    },
+    "phoneInputStepType": "Move around the TV with the keys on the page. When a text box is open, type or dictate on the phone.",
+    "@phoneInputStepType": {
+        "description": "Second of three steps next to the QR code on the TV"
+    },
+    "phoneInputStepKeep": "Keep the page open or bookmark it, and you won't have to scan again.",
+    "@phoneInputStepKeep": {
+        "description": "Third of three steps next to the QR code on the TV"
+    },
+    "phoneInputWaiting": "Waiting for a phone…",
+    "@phoneInputWaiting": {
+        "description": "Status next to the QR code on the TV while no phone has the page open"
+    },
+    "phoneInputConnected": "Phone connected",
+    "@phoneInputConnected": {
+        "description": "Status next to the QR code on the TV while a phone has the page open"
+    },
+    "phoneInputSettingSubtitle": "Scan a code to use your phone as this TV's remote and keyboard",
+    "@phoneInputSettingSubtitle": {
+        "description": "Subtitle of the TV setting that shows the QR code for using a phone as remote and keyboard"
     },
     "phoneInputFailed": "Couldn't open a page for your phone. Check that this TV is on your home network.",
     "@phoneInputFailed": {
-        "description": "Shown on the TV when the phone page can't start"
+        "description": "Status next to the QR code on the TV when no phone can reach it"
     },
     "updateVerificationFailed": "The update couldn't be verified against the release, so it wasn't kept.",
     "@updateVerificationFailed": {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,7 +23,11 @@ import 'package:moonfin/data/services/server_messages_service.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/data/services/voice_search_controller.dart';
+import 'package:moonfin/ui/screens/search/kids_shows_screen.dart';
 import 'package:moonfin/ui/screens/search/search_screen.dart';
+import 'package:moonfin/ui/util/tv_phone_input.dart';
+import 'package:moonfin/ui/widgets/phone_input_page.dart';
 import 'package:moonfin/ui/widgets/navigation_layout.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:playback_core/playback_core.dart';
@@ -183,6 +188,9 @@ void main() {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic);
     NavigationLayout.chromeFocusRoots.clear();
     await GetIt.instance.reset();
+    VoiceSearchController.availability.reset();
+    CustomKeyboard.resetInputs();
+    CustomTVTextField.usesSystemKeyboard = () => false;
   });
 
   Future<void> searchWithPeoplePending(WidgetTester tester) async {
@@ -419,17 +427,19 @@ void main() {
     return mic;
   }
 
-  testWidgets('TV gives the mic its focus back when voice search cant start', (
+  testWidgets('a computer in the TV layout keeps a failing mic to try again', (
     tester,
   ) async {
     final mic = await focusTvMic(tester, () async => false);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byIcon(Icons.mic_none), findsOneWidget);
+    expect(find.byType(SnackBar), findsOneWidget);
     expect(mic.hasPrimaryFocus, isTrue);
     // Lets the error's snackbar run out.
     await tester.pump(const Duration(seconds: 6));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('a voice search failing under another screen leaves it alone', (
@@ -455,4 +465,224 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  const platform = MethodChannel('org.moonfin.androidtv/platform');
+  const permissions = MethodChannel(
+    'flutter.baseflow.com/permissions/methods',
+  );
+  const speech = MethodChannel('plugin.csdcorp.com/speech_to_text');
+
+  void answer(
+    WidgetTester tester,
+    MethodChannel channel,
+    Future<Object?> Function(MethodCall call) handler,
+  ) {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, handler);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  }
+
+  Future<void> noRecognizer(WidgetTester tester) async {
+    answer(tester, platform, (call) async => false);
+    await VoiceSearchController.availability.check();
+  }
+
+  Future<void> pumpSearch(
+    WidgetTester tester, {
+    InterfaceLayout layout = InterfaceLayout.tv,
+    bool startVoice = false,
+  }) async {
+    PlatformDetection.setInterfaceLayout(layout);
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: SearchScreen(startVoice: startVoice),
+      ),
+    );
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+  }
+
+  Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+  }
+
+  final android = TargetPlatformVariant.only(TargetPlatform.android);
+  final phoneButton = find.byIcon(Icons.qr_code_2_rounded);
+  FocusNode fieldFocus(WidgetTester tester) =>
+      Focus.of(tester.element(find.byType(CustomTVTextField)));
+
+  for (final startVoice in [false, true]) {
+    testWidgets(
+      'without voice ${startVoice ? 'the voice route' : 'the phone button'} '
+      'opens the code, and Back leads to the keys and the field',
+      (tester) async {
+        CustomKeyboard.phone = _FakePhoneInput();
+        await noRecognizer(tester);
+        await pumpSearch(tester, startVoice: startVoice);
+        expect(find.byIcon(Icons.mic_none), findsNothing);
+        if (!startVoice) {
+          await press(tester, LogicalKeyboardKey.arrowRight);
+          expect(Focus.of(tester.element(phoneButton)).hasFocus, isTrue);
+          await press(tester, LogicalKeyboardKey.select);
+        }
+        expect(find.byType(PhoneInputPage), findsOneWidget);
+
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(find.byType(PhoneInputPage), findsNothing);
+        expect(find.byType(CustomKeyboard), findsOneWidget);
+
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(find.byType(CustomKeyboard), findsNothing);
+        expect(fieldFocus(tester).hasPrimaryFocus, isTrue);
+      },
+      variant: android,
+    );
+  }
+
+  testWidgets('a connected phone gets the keyboard rather than the code', (
+    tester,
+  ) async {
+    CustomKeyboard.phone = _FakePhoneInput()..connected = true;
+    await noRecognizer(tester);
+    await pumpSearch(tester);
+    await tester.tap(phoneButton);
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.byType(CustomKeyboard), findsOneWidget);
+    expect(find.byType(PhoneInputPage), findsNothing);
+  }, variant: android);
+
+  testWidgets('without voice a phone hides the mic', (tester) async {
+    CustomKeyboard.phone = _FakePhoneInput();
+    CustomTVTextField.usesSystemKeyboard = () => true;
+    await noRecognizer(tester);
+    await pumpSearch(tester, layout: InterfaceLayout.phone, startVoice: true);
+
+    expect(find.byIcon(Icons.mic_none), findsNothing);
+    expect(phoneButton, findsNothing);
+  }, variant: android);
+
+  /// Answers like the Android plugin with a recognizer that says nothing
+  /// unless told to.
+  Future<List<String>> fakeRecognizer(WidgetTester tester) async {
+    final calls = <String>[];
+    Future<void> status(String status) =>
+        tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          speech.name,
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('notifyStatus', status),
+          ),
+          (_) {},
+        );
+    answer(tester, permissions, (call) async => 1);
+    answer(tester, speech, (call) async {
+      calls.add(call.method);
+      if (call.method == 'listen') await status('listening');
+      if (call.method == 'stop') {
+        await status('notListening');
+        await status('doneNoResult');
+      }
+      return true;
+    });
+    return calls;
+  }
+
+  testWidgets('the voice route listens, says when it heard nothing and keeps '
+      'the mic focused', (tester) async {
+    CustomKeyboard.phone = _FakePhoneInput();
+    final calls = await fakeRecognizer(tester);
+    await pumpSearch(tester, startVoice: true);
+    expect(calls, contains('listen'));
+    final l10n = AppLocalizations.of(tester.element(find.byType(SearchScreen)));
+
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text(l10n.voiceSearchNoSpeechDetected), findsOneWidget);
+    expect(Focus.of(tester.element(find.byIcon(Icons.mic_none))).hasFocus, true);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 1));
+  }, variant: android);
+
+  testWidgets('a recognizer that fails in use turns the mic into the phone '
+      'button', (tester) async {
+    CustomKeyboard.phone = _FakePhoneInput();
+    await fakeRecognizer(tester);
+    await pumpSearch(tester, startVoice: true);
+    final mic = Focus.of(tester.element(find.byIcon(Icons.mic)));
+    final l10n = AppLocalizations.of(tester.element(find.byType(SearchScreen)));
+
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      speech.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall(
+          'notifyError',
+          '{"errorMsg":"error_client","permanent":true}',
+        ),
+      ),
+      (_) {},
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text(l10n.voiceNotWorkingUsePhone), findsOneWidget);
+    expect(phoneButton, findsOneWidget);
+    expect(mic.hasPrimaryFocus, isTrue);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 1));
+  }, variant: android);
+
+  testWidgets('Kids Mode offers the phone where voice cant be used', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    Future<void> pumpKids() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const KidsShowsScreen(),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    await pumpKids();
+    expect(find.byIcon(Icons.mic), findsOneWidget);
+
+    await noRecognizer(tester);
+    await pumpKids();
+    expect(find.byIcon(Icons.mic), findsNothing);
+    expect(phoneButton, findsNothing);
+
+    CustomKeyboard.phone = _FakePhoneInput();
+    await pumpKids();
+    expect(phoneButton, findsOneWidget);
+    expect(find.text('Say it on a phone'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+  }, variant: android);
 }
+
+class _FakePhoneInput extends TvPhoneInput {
+  bool connected = false;
+
+  @override
+  bool get phoneConnected => connected;
+
+  @override
+  Future<void> prepareCode() async {}
+}
+

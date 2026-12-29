@@ -26,6 +26,10 @@ abstract class TextComposer {
 abstract class KeyboardVoice implements Listenable {
   bool get isListening;
 
+  /// False once the recognizer has failed, which leaves the key out of the
+  /// keyboards opened after that.
+  bool get isAvailable;
+
   /// [onText] gets everything heard so far each time. [onError] gets a message
   /// to show.
   Future<void> start({
@@ -37,12 +41,21 @@ abstract class KeyboardVoice implements Listenable {
   Future<void> stop();
 }
 
-/// Builds what the phone key opens: a page the phone reaches, which sends back
-/// all of the field's text each time through [onText].
-typedef KeyboardPhonePageBuilder =
-    Widget Function(
-      BuildContext context, {
-      required String text,
-      required ValueChanged<String> onText,
-      required VoidCallback onSubmit,
-    });
+/// Typing from a phone. The app supplies it, and one keyboard uses it at a
+/// time: a second one opening closes it for the first.
+abstract class KeyboardPhone {
+  /// Called when a keyboard that allows phone input opens, which can be while
+  /// widgets are being built. [readText] gives the field's text now, and
+  /// [onText] takes all of it each time the phone changes it.
+  void open({
+    required String Function() readText,
+    required ValueChanged<String> onText,
+    required VoidCallback onSubmit,
+  });
+
+  /// What the phone key shows, over the whole screen.
+  Widget buildPage(BuildContext context);
+
+  /// Called when that keyboard closes, however it closes.
+  void close();
+}

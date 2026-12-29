@@ -83,6 +83,7 @@ import 'util/focus/key_event_utils.dart';
 import 'util/focus/gamepad/gamepad_navigation_scope.dart';
 import 'util/focus/gamepad/gamepad_key_synthesizer.dart';
 import 'ui/util/tv_keyboard_inputs.dart';
+import 'ui/util/tv_phone_input.dart';
 import 'util/focus/open_popup.dart';
 import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 
@@ -315,6 +316,7 @@ class _MoonfinAppState extends State<MoonfinApp> {
                   close: l10n.keyboardClose,
                   listening: l10n.keyboardListening,
                 );
+                TvPhoneInput.l10n = l10n;
 
                 var path =
                     appRouter.routerDelegate.currentConfiguration.uri.path;

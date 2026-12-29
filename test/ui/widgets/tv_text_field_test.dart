@@ -19,6 +19,21 @@ class _MockCertificateStore extends Mock implements ClientCertificateStore {}
 
 class _MockSessionRepository extends Mock implements SessionRepository {}
 
+class _FakePhone implements KeyboardPhone {
+  @override
+  void open({
+    required String Function() readText,
+    required ValueChanged<String> onText,
+    required VoidCallback onSubmit,
+  }) {}
+
+  @override
+  Widget buildPage(BuildContext context) => const SizedBox();
+
+  @override
+  void close() {}
+}
+
 /// The caret blinks for as long as a field has focus, so pumpAndSettle never
 /// returns here.
 Future<void> _settle(WidgetTester tester) async {
@@ -66,19 +81,14 @@ void main() {
 
   tearDown(() async {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic);
-    CustomKeyboard.phonePageBuilder = null;
+    CustomKeyboard.phone = null;
     await GetIt.instance.reset();
   });
 
   testWidgets('a password typed over a dialog goes back with Done', (
     tester,
   ) async {
-    CustomKeyboard.phonePageBuilder = (
-      context, {
-      required text,
-      required onText,
-      required onSubmit,
-    }) => const SizedBox();
+    CustomKeyboard.phone = _FakePhone();
     final controller = TextEditingController();
     addTearDown(controller.dispose);
     String? result;
@@ -194,12 +204,7 @@ void main() {
       _MockSessionRepository(),
     );
     await _registerPreferences();
-    CustomKeyboard.phonePageBuilder = (
-      context, {
-      required text,
-      required onText,
-      required onSubmit,
-    }) => const SizedBox();
+    CustomKeyboard.phone = _FakePhone();
     await _pump(tester, clientCertificatesScreenForTesting());
 
     // The add tile, then the field in the prompt.

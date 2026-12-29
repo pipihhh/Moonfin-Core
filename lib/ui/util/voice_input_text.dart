@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../data/services/voice_search_controller.dart';
 import '../../l10n/app_localizations.dart';
+import 'tv_phone_input.dart';
 
 /// The language to listen in: the app's.
 String voiceLocaleCode(BuildContext context) {
@@ -26,11 +27,14 @@ String voiceLocaleCode(BuildContext context) {
   return '${languageCode}_$countryCode';
 }
 
-/// What to tell the user after [controller] failed.
+/// What to tell the user after [controller] failed. A TV with the phone page
+/// also points there when the recognizer is no help. [besidePhoneKey] says the
+/// message shows where the keyboard's phone key can be seen.
 String voiceErrorMessage(
   VoiceSearchController controller,
-  AppLocalizations l10n,
-) {
+  AppLocalizations l10n, {
+  bool besidePhoneKey = false,
+}) {
   final code = (controller.lastErrorCode ?? '').toLowerCase();
   if (controller.permissionPermanentlyDenied ||
       code.contains('permission_permanently_denied')) {
@@ -39,6 +43,15 @@ String voiceErrorMessage(
   if (controller.permissionDenied ||
       code.contains('permission_denied')) {
     return l10n.voiceSearchPermissionRequired;
+  }
+  final phone = TvPhoneInput.current != null;
+  if (code == VoiceSearchController.nothingHeard) {
+    return phone && besidePhoneKey
+        ? l10n.voiceNothingHeardUsePhone
+        : l10n.voiceSearchNoSpeechDetected;
+  }
+  if (phone && VoiceSearchController.isBrokenCode(code)) {
+    return l10n.voiceNotWorkingUsePhone;
   }
   if (code.contains('error_no_match')) {
     return l10n.voiceSearchNoMatch;

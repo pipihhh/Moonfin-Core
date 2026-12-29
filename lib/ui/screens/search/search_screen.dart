@@ -34,6 +34,7 @@ import '../../../util/focus/dpad_keys.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../util/error_message.dart';
 import '../../util/search_group_title_localizer.dart';
+import '../../util/tv_phone_input.dart';
 import '../../util/voice_input_text.dart';
 import '../../../util/focus/grid_focus_node_mixin.dart';
 import '../../../util/focus/row_focus_coordinator.dart';
@@ -123,6 +124,11 @@ class _SearchScreenState extends State<SearchScreen>
   FocusNode get _fieldNode =>
       PlatformDetection.isTV ? _searchFocus : _searchInputFocus;
 
+  bool get _canListen => VoiceSearchController.availability.value;
+
+  /// Where voice can't be used, a TV with the phone page offers that instead.
+  bool get _showsVoiceButton => _canListen || TvPhoneInput.current != null;
+
   @override
   void initState() {
     super.initState();
@@ -157,6 +163,7 @@ class _SearchScreenState extends State<SearchScreen>
     _searchFocus.addListener(_onFocusChanged);
     _searchInputFocus.addListener(_onFocusChanged);
     _voiceController.addListener(_onVoiceControllerChanged);
+    VoiceSearchController.availability.addListener(_onVoiceControllerChanged);
 
     if (widget.startVoice) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -298,6 +305,7 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   void _onSearchTextChanged() {
+    _voiceController.forgetSilence();
     if (!_applyingRemoteSearch && _searchController.text != _lastSearchText) {
       widget.remoteSearch?.close();
     }
@@ -592,6 +600,9 @@ class _SearchScreenState extends State<SearchScreen>
     _searchFocus.removeListener(_onFocusChanged);
     _searchInputFocus.removeListener(_onFocusChanged);
     _voiceController.removeListener(_onVoiceControllerChanged);
+    VoiceSearchController.availability.removeListener(
+      _onVoiceControllerChanged,
+    );
     _voiceController.dispose();
     _voiceFocus.dispose();
     _searchFocus.dispose();
@@ -613,6 +624,10 @@ class _SearchScreenState extends State<SearchScreen>
 
     if (_voiceController.isListening) {
       await _voiceController.stopListening();
+      return;
+    }
+    if (!_canListen) {
+      _openPhoneKeyboard();
       return;
     }
 
@@ -654,7 +669,18 @@ class _SearchScreenState extends State<SearchScreen>
     if (ModalRoute.of(context)?.isCurrent == false) return;
     final current = FocusManager.instance.primaryFocus;
     if (current != null && current is! FocusScopeNode) return;
-    _voiceFocus.requestFocus();
+    (_showsVoiceButton ? _voiceFocus : _searchFocus).requestFocus();
+  }
+
+  /// A connected phone can type straight away, so only an unconnected one is
+  /// shown the code. The field takes focus, for closing the keyboard to land.
+  void _openPhoneKeyboard() {
+    final phone = TvPhoneInput.current;
+    if (phone == null) return;
+    _searchFocus.requestFocus();
+    _searchTvFieldKey.currentState?.openKeyboard(
+      onPhonePage: !phone.phoneConnected,
+    );
   }
 
   void _showVoiceSearchError(
@@ -751,7 +777,7 @@ class _SearchScreenState extends State<SearchScreen>
           : KeyEventResult.ignored;
     }
     if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
-        VoiceSearchController.isSupported) {
+        _showsVoiceButton) {
       _voiceFocus.requestFocus();
       return KeyEventResult.handled;
     }
@@ -858,7 +884,9 @@ class _SearchScreenState extends State<SearchScreen>
                   ),
                 )
               : Icon(
-                  isListening ? Icons.mic : Icons.mic_none,
+                  isListening
+                      ? Icons.mic
+                      : (_canListen ? Icons.mic_none : Icons.qr_code_2_rounded),
                   color: iconColor,
                   size: PlatformDetection.isTV ? 28 : 24,
                 ),
@@ -965,7 +993,7 @@ class _SearchScreenState extends State<SearchScreen>
                                   fontSize: searchFontSize,
                                 ),
                                 prefixIcon: searchIcon,
-                                suffixIcon: VoiceSearchController.isSupported
+                                suffixIcon: _showsVoiceButton
                                     ? _buildVoiceActivation(searchIconColor)
                                     : null,
                                 filled: true,
@@ -1032,7 +1060,7 @@ class _SearchScreenState extends State<SearchScreen>
                                       onPressed: _searchController.clear,
                                       visualDensity: VisualDensity.compact,
                                     ),
-                                  if (VoiceSearchController.isSupported)
+                                  if (_showsVoiceButton)
                                     _buildVoiceActivation(searchIconColor),
                                   const SizedBox(width: 6),
                                 ],
@@ -1051,7 +1079,7 @@ class _SearchScreenState extends State<SearchScreen>
 
     // Listening from the start lands on the mic, so no keyboard comes up.
     return RequestInitialFocus(
-      targetNode: widget.startVoice ? _voiceFocus : _fieldNode,
+      targetNode: widget.startVoice && _canListen ? _voiceFocus : _fieldNode,
       child: scaffold,
     );
   }

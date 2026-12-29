@@ -360,7 +360,8 @@ class CustomTVTextFieldState extends State<CustomTVTextField>
   void toggleKeyboard() =>
       _keyboardController.isVisible ? closeKeyboard() : openKeyboard();
 
-  void openKeyboard() {
+  /// [onPhonePage] opens the keyboard on its phone page, where it has one.
+  void openKeyboard({bool onPhonePage = false}) {
     if (CustomTVTextField.usesSystemKeyboard()) {
       _activateSystemIme();
       return;
@@ -391,7 +392,9 @@ class CustomTVTextFieldState extends State<CustomTVTextField>
       duration: const Duration(milliseconds: 200),
       curve: Curves.easeOut,
     );
-    if (!_isOverlayOpen.value) _showKeyboardOverlay();
+    if (!_isOverlayOpen.value) {
+      _showKeyboardOverlay(onPhonePage: onPhonePage);
+    }
   }
 
   void closeKeyboard({bool submit = true}) {
@@ -526,7 +529,7 @@ class CustomTVTextFieldState extends State<CustomTVTextField>
     };
   }
 
-  void _showKeyboardOverlay() {
+  void _showKeyboardOverlay({bool onPhonePage = false}) {
     if (_isOverlayOpen.value) return;
     _isOverlayOpen.value = true;
 
@@ -547,6 +550,7 @@ class CustomTVTextFieldState extends State<CustomTVTextField>
             suggestionsBuilder: widget.suggestionsBuilder,
             recentSuggestions: widget.recentSuggestions,
             obscureText: widget.obscureText,
+            startOnPhone: onPhonePage,
           ),
         );
       },
@@ -605,7 +609,7 @@ class CustomTVTextFieldState extends State<CustomTVTextField>
             GestureDetector(
               onTap: _isSystemImeActive
                   ? _requestSystemInputFocus
-                  : openKeyboard,
+                  : () => openKeyboard(),
               child: Stack(
                 children: [
                   Positioned.fill(

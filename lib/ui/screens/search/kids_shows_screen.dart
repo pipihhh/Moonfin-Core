@@ -11,6 +11,7 @@ import '../../../preference/preference_constants.dart';
 import '../../../preference/user_preferences.dart';
 import '../../../util/platform_detection.dart';
 import '../../navigation/destinations.dart';
+import '../../util/tv_phone_input.dart';
 import '../../widgets/focus/focus_theme.dart';
 import '../../widgets/focus/focusable_wrapper.dart';
 import '../../widgets/focus/request_initial_focus.dart';
@@ -92,24 +93,32 @@ class _KidsShowsScreenState extends State<KidsShowsScreen> {
       activeRoute: widget.activeRoute,
       header: Padding(
         padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 0),
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            if (VoiceSearchController.isSupported)
-              _Pill(
-                icon: Icons.mic,
-                label: l10n.kidsShowsSayIt,
-                onTap: () => context.push(Destinations.searchVoice),
-              ),
-            _Pill(
-              icon: Icons.abc,
-              label: l10n.kidsShowsSpellIt,
-              onTap: _spelling ? _closeSpelling : _openSpelling,
-              focusNode: _spellPill,
-              selected: _spelling,
-            ),
-          ],
+        child: ListenableBuilder(
+          listenable: VoiceSearchController.availability,
+          builder: (context, _) {
+            final canListen = VoiceSearchController.availability.value;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                if (canListen || TvPhoneInput.current != null)
+                  _Pill(
+                    icon: canListen ? Icons.mic : Icons.qr_code_2_rounded,
+                    label: canListen
+                        ? l10n.kidsShowsSayIt
+                        : l10n.kidsShowsSayItOnPhone,
+                    onTap: () => context.push(Destinations.searchVoice),
+                  ),
+                _Pill(
+                  icon: Icons.abc,
+                  label: l10n.kidsShowsSpellIt,
+                  onTap: _spelling ? _closeSpelling : _openSpelling,
+                  focusNode: _spellPill,
+                  selected: _spelling,
+                ),
+              ],
+            );
+          },
         ),
       ),
       body: _buildShows(l10n, hPad, tv),

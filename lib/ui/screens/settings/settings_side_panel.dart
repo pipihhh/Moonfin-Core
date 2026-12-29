@@ -41,6 +41,7 @@ import '../../../util/live_tv_library.dart';
 import '../../../util/locale_names.dart';
 import '../../../util/original_title.dart';
 import '../../util/home_row_title_localizer.dart';
+import '../../util/tv_phone_input.dart';
 import '../../screensaver/screensaver_controller.dart';
 import '../../../util/overlay_color_palette.dart';
 import '../../../util/trace.dart';
@@ -51,6 +52,7 @@ import '../../../util/app_distribution.dart';
 import '../../../util/pin_code_util.dart';
 import '../../../util/personal_rating_intervals.dart';
 import '../../../util/signed_in_server_features.dart';
+import '../../widgets/phone_input_page.dart';
 import '../../widgets/pin_entry_dialog.dart';
 import '../../widgets/scroll_gutter.dart';
 import '../../widgets/kids_ask_dialog.dart';
@@ -201,6 +203,9 @@ Widget editableStringTileForTesting(Preference<String> preference) =>
 
 bool get _showThemeEditorEntry =>
     PlatformDetection.isWeb && webRuntimeConfig.pluginMode;
+
+@visibleForTesting
+Widget generalSettingsScreenForTesting() => const _GeneralScreen();
 
 /// Whether Integrations has anything to show: Seerr, which a signed-in server
 /// with the Moonfin plugin could offer, or the calendar, notifications and

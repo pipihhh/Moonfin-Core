@@ -1569,6 +1569,22 @@ class SessionRepository {
   Future<void> handleRemoteCommandForTest(ServerWebSocketMessage event) =>
       _handleRemoteCommand(event);
 
+  /// Runs a key pressed on a phone's page like the same remote command. There
+  /// is no home to go to before anyone has signed in.
+  Future<void> pressPhoneKey(String command) async {
+    final signedIn = _activeUserId != null && _state == SessionState.ready;
+    if (command == 'gohome' && !signedIn) return;
+    try {
+      await _handleGeneralCommandMessage(GeneralCommandMessage(name: command));
+    } catch (error) {
+      _logger.w('Phone key failed: ${error.runtimeType}');
+    }
+  }
+
+  /// Text from a phone's page presses no key on the TV, so it has to say that
+  /// someone is there.
+  void notePhoneTyping() => _wakeRemoteScreen();
+
   int? _parseIntArg(Map<String, String> args, String key) {
     final value = args[key];
     if (value == null) {

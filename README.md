@@ -47,7 +47,7 @@ Sign-in with a password or a code, Home, libraries, search, favorites, watched s
 
 Requests use Silo's own requests feature in place of Seerr, and Watch Parties use Silo's own watch party rooms. Settings sync, admin defaults, server messages, custom themes and MDBList and TMDB ratings need [Moonbase](https://github.com/Moonfin-Client/Plugin) for Silo, installed from Plugins > Catalog in Silo's admin pages.
 
-Live TV and DVR, music, playlists, remote control of other devices, the server admin panel (Silo's is in its web app) aren't available on Silo, so Moonfin hides them while a Silo server is active. Books, audiobooks, 4K requests and Silo's server-side download subscriptions aren't supported yet.
+Live TV and DVR, music, playlists, the server admin panel (Silo's is in its web app) aren't available on Silo, so Moonfin hides them while a Silo server is active. Books, audiobooks, 4K requests and Silo's server-side download subscriptions aren't supported yet.
 
 If a Silo server has a newer API than your version of Moonfin, Moonfin won't connect to it and asks you to update Moonfin.
 
@@ -90,7 +90,8 @@ If a Silo server has a newer API than your version of Moonfin, Moonfin won't con
 - **Client certificates (mTLS)** for servers that require one, with a page you open on your phone to send the certificate to a TV.
 - **Trickplay scrubbing** as a single thumbnail, a filmstrip, or full screen, on both Jellyfin and Emby.
 - **Cinema Mode and segment skipping** for pre-rolls, intros, credits, and SponsorBlock.
-- **Casting and remote control** over Google Cast, DLNA, and AirPlay, plus control of other Jellyfin devices on your network with a D-pad and search typed from your phone. Other Jellyfin apps can steer Moonfin too.
+- **Casting and remote control** over Google Cast, DLNA, and AirPlay. Other Jellyfin apps can steer Moonfin too.
+- **Phone remote and typing** for the TV app. Scan a code once from Settings > General or the TV keyboard, and a web page on your phone becomes a remote and a keyboard for the TV whenever both are on the same Wi-Fi. No app needed on the phone.
 - **Watch Parties** with chat, reactions, invite links, and voting on what to watch. The whole room moves on to the next episode together. Moonbase hosts them on Jellyfin, Emby, and Plex, Silo hosts its own, and SyncPlay is still there on Jellyfin.
 - **Personal ratings** as a like, five stars with half and quarter steps, or a score out of ten, usable to sort or filter a library.
 - **Kids Mode** with a Home, pages and a player made for children. Getting out takes a PIN, or a grown-up who says yes from their own device. Blocked ratings apply everywhere in the app.

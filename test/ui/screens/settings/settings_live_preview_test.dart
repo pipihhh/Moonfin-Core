@@ -3018,13 +3018,9 @@ void main() {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
     SetupPreviewData.debugOverride = ValueNotifier(_fakeItems());
     final voice = _CountingVoice();
-    var phonePages = 0;
+    final phone = _CountingPhone();
     CustomKeyboard.voice = voice;
-    CustomKeyboard.phonePageBuilder =
-        (context, {required text, required onText, required onSubmit}) {
-          phonePages++;
-          return const SizedBox();
-        };
+    CustomKeyboard.phone = phone;
     addTearDown(CustomKeyboard.resetInputs);
     final controller = SettingsPreviewController()
       ..showScene(SettingsPreviewScene.search);
@@ -3047,7 +3043,8 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(phonePages, 0);
+    expect(phone.pages, 0);
+    expect(phone.opens, 0);
     expect(voice.starts, 0);
   });
 
@@ -5440,11 +5437,35 @@ void main() {
   });
 }
 
+class _CountingPhone implements KeyboardPhone {
+  int pages = 0;
+  int opens = 0;
+
+  @override
+  void open({
+    required String Function() readText,
+    required ValueChanged<String> onText,
+    required VoidCallback onSubmit,
+  }) => opens++;
+
+  @override
+  Widget buildPage(BuildContext context) {
+    pages++;
+    return const SizedBox();
+  }
+
+  @override
+  void close() {}
+}
+
 class _CountingVoice extends ChangeNotifier implements KeyboardVoice {
   int starts = 0;
 
   @override
   bool get isListening => false;
+
+  @override
+  bool get isAvailable => true;
 
   @override
   Future<void> start({

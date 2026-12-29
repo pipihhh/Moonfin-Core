@@ -563,6 +563,13 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
         subtitle: l10n.siriRemoteSwipeSensitivityDescription,
         keywords: ['siri remote', 'touchpad', 'swipe', 'scroll speed'],
       ),
+    if (TvPhoneInput.current != null)
+      general.leaf(
+        'phone_input',
+        l10n.phoneRemoteTitle,
+        subtitle: l10n.phoneInputSettingSubtitle,
+        keywords: ['remote control', 'keyboard', 'qr code', 'text input'],
+      ),
     if (PlatformDetection.useDesktopUi)
       general.leaf(
         'pref_desktop_scroll_sensitivity',

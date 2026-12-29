@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
@@ -18,19 +21,98 @@ enum VoiceSearchStartResult {
 
 enum _MicrophonePermissionState { granted, denied, permanentlyDenied }
 
-class VoiceSearchController extends ChangeNotifier {
-  VoiceSearchController({stt.SpeechToText? speechToText})
-    : _speechToText = speechToText ?? stt.SpeechToText();
+/// Whether the mic buttons have a recognizer behind them: one answer for all of
+/// them, kept until the app closes.
+class VoiceAvailability extends ChangeNotifier implements ValueListenable<bool> {
+  Future<void>? _check;
+  bool _missing = false;
+  bool _broken = false;
+  bool _heard = false;
+  int _silentInRow = 0;
 
   /// Linux and tvOS have no speech recognizer for the plugin to use, and a
   /// Fire TV keeps its remote's microphone for Alexa.
-  static bool get isSupported =>
+  @override
+  bool get value =>
+      !_missing &&
+      !_broken &&
       !PlatformDetection.isLinux &&
       !PlatformDetection.isAppleTV &&
       !PlatformDetection.isFireTv;
 
+  /// Many TVs sold in China ship without a recognizer, and the plugin only
+  /// finds out after asking for the microphone, so Android is asked first.
+  Future<void> check() => _check ??= _ask();
+
+  Future<void> _ask() async {
+    if (!value || !PlatformDetection.isAndroid) return;
+    bool? found;
+    try {
+      found = await const MethodChannel(
+        'org.moonfin.androidtv/platform',
+      ).invokeMethod<bool>('hasSpeechRecognizer');
+    } catch (_) {}
+    // Started without its activity, for a car say, nothing answers. The mic then
+    // stays, and says so itself if it can't listen.
+    if (found != false) return;
+    _missing = true;
+    notifyListeners();
+  }
+
+  /// Only a TV has the phone button to put in the mic's place. Anywhere else a
+  /// passing error would leave nothing to try again with.
+  void _markBroken() {
+    if (_broken || !PlatformDetection.isTV || PlatformDetection.isDesktop) {
+      return;
+    }
+    _broken = true;
+    notifyListeners();
+  }
+
+  // A recognizer that never reacts looks like a quiet user once, so it takes
+  // two in a row, and no words at all this run.
+  void _silent() {
+    if (++_silentInRow >= 2 && !_heard) _markBroken();
+  }
+
+  @visibleForTesting
+  void reset() {
+    _check = null;
+    _missing = _broken = _heard = false;
+    _silentInRow = 0;
+  }
+}
+
+class VoiceSearchController extends ChangeNotifier {
+  VoiceSearchController({stt.SpeechToText? speechToText})
+    : _speechToText = speechToText ?? stt.SpeechToText();
+
+  static final availability = VoiceAvailability();
+
+  /// The error code for a listen that ended with no words and no error.
+  static const nothingHeard = 'nothing_heard';
+
+  /// Whether [code] means the recognizer is there but doesn't work.
+  static bool isBrokenCode(String code) => const [
+    'error_client',
+    'error_server',
+    'error_language',
+    // The recognizer's own, raised although the app has the microphone.
+    'error_permission',
+    'error_unknown',
+    'speech_unavailable',
+    'speech_listen_failed',
+  ].any(code.startsWith);
+
+  // The plugin stops at a pause and a recognizer may only answer after that.
+  static const _lateAnswer = Duration(seconds: 3);
+
   final stt.SpeechToText _speechToText;
   VoidCallback? _onListenError;
+
+  /// Set until words, an error or the user's stop settle the current listen.
+  bool _awaitingAnswer = false;
+  Timer? _silenceTimer;
 
   bool _isListening = false;
   bool _isInitializing = false;
@@ -57,8 +139,8 @@ class VoiceSearchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// [onError] runs when the recognizer gives up after it started, for example
-  /// when it heard nothing.
+  /// [onError] runs when the listen fails after it started, including when it
+  /// ends without having heard anything.
   Future<VoiceSearchStartResult> startListening({
     required String localeCode,
     required VoiceSearchTextListener onText,
@@ -110,6 +192,8 @@ class VoiceSearchController extends ChangeNotifier {
       ..statusListener = _onStatus
       ..errorListener = _onError;
     _onListenError = onError;
+    forgetSilence();
+    _awaitingAnswer = true;
     try {
       await _speechToText.listen(
         localeId: localeCode,
@@ -125,18 +209,31 @@ class VoiceSearchController extends ChangeNotifier {
         onResult: (result) {
           final words = result.recognizedWords.trim();
           if (words.isEmpty) return;
+          forgetSilence();
+          availability
+            .._heard = true
+            .._silentInRow = 0;
           onText(words, isFinal: result.finalResult);
         },
       );
       _setListening(true);
       return VoiceSearchStartResult.listeningStarted;
     } catch (_) {
+      forgetSilence();
       _setError(code: 'speech_listen_failed', permanent: false);
       return VoiceSearchStartResult.failed;
     }
   }
 
+  /// Ends the wait for an answer, so silence isn't reported.
+  void forgetSilence() {
+    _awaitingAnswer = false;
+    _silenceTimer?.cancel();
+  }
+
   Future<void> stopListening() async {
+    availability._silentInRow = 0;
+    forgetSilence();
     if (!_isListening) return;
     try {
       await _speechToText.stop();
@@ -145,6 +242,7 @@ class VoiceSearchController extends ChangeNotifier {
   }
 
   Future<void> cancelListening() async {
+    forgetSilence();
     try {
       await _speechToText.cancel();
     } catch (_) {}
@@ -226,6 +324,8 @@ class VoiceSearchController extends ChangeNotifier {
   }
 
   void _onError(SpeechRecognitionError error) {
+    forgetSilence();
+    availability._silentInRow = 0;
     _setError(code: error.errorMsg, permanent: error.permanent);
     _setListening(false);
     _onListenError?.call();
@@ -234,6 +334,14 @@ class VoiceSearchController extends ChangeNotifier {
   void _setListening(bool value) {
     if (_isListening == value) return;
     _isListening = value;
+    if (!value && _awaitingAnswer) {
+      _silenceTimer = Timer(_lateAnswer, () {
+        forgetSilence();
+        availability._silent();
+        _setError(code: nothingHeard, permanent: false);
+        _onListenError?.call();
+      });
+    }
     notifyListeners();
   }
 
@@ -244,6 +352,7 @@ class VoiceSearchController extends ChangeNotifier {
   }) {
     _lastErrorCode = code;
     _lastErrorPermanent = permanent;
+    if (isBrokenCode(code)) availability._markBroken();
     if (notify) {
       notifyListeners();
     }
@@ -257,6 +366,7 @@ class VoiceSearchController extends ChangeNotifier {
         ..statusListener = null
         ..errorListener = null;
     }
+    forgetSilence();
     _speechToText.cancel();
     super.dispose();
   }

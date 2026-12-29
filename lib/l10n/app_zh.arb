@@ -21549,25 +21549,64 @@
     "@keyboardListening": {
         "description": "On-screen keyboard: shown while it takes dictation"
     },
+    "kidsShowsSayItOnPhone": "用手机说",
+    "voiceNotWorkingUsePhone": "这台电视的语音识别用不了，请按手机键，用手机说话输入",
+    "voiceNothingHeardUsePhone": "没有听到说话声，请按手机键，用手机说话输入",
+    "phoneRemoteTitle": "手机遥控与输入",
+    "@phoneRemoteTitle": {
+        "description": "Heading next to the QR code on the TV, and the setting that opens it. The phone's page has keys like a remote and a text box"
+    },
     "phoneInputTitle": "用手机输入",
     "@phoneInputTitle": {
-        "description": "Heading of the TV keyboard's phone page, on the TV and on the phone"
-    },
-    "phoneInputHint": "用连接同一 Wi-Fi 的手机扫描二维码，在手机上打字或说话，内容会实时显示在这里。\n按确定键或返回键可回到键盘。",
-    "@phoneInputHint": {
-        "description": "Instructions next to the QR code on the TV keyboard's phone page"
+        "description": "Heading on the phone while the TV has a text box to type into"
     },
     "phoneInputPlaceholder": "在这里输入",
     "@phoneInputPlaceholder": {
         "description": "Placeholder of the text box on the phone"
     },
-    "phoneInputClosed": "电视已关闭此页面，请在电视键盘上重新打开。",
-    "@phoneInputClosed": {
-        "description": "Shown on the phone and the TV once the TV keyboard's phone page has closed"
+    "phoneInputIdleTitle": "请在电视上打开输入框",
+    "@phoneInputIdleTitle": {
+        "description": "Heading on the phone while the TV has nothing to type into"
+    },
+    "phoneInputIdleHint": "选中搜索框或其他输入框并按确定，就能在这里打字了。密码和 PIN 码请用方向键在电视上输入。",
+    "@phoneInputIdleHint": {
+        "description": "Shown on the phone under phoneInputIdleTitle"
+    },
+    "phoneInputConnectedToTv": "已连接电视",
+    "@phoneInputConnectedToTv": {
+        "description": "Status on the phone while the TV answers"
+    },
+    "phoneInputLost": "电视没有响应。请确认电视上已打开 Moonfin，并且手机和电视连着同一个 Wi-Fi。恢复后会自动连上。",
+    "@phoneInputLost": {
+        "description": "Shown on the phone while the TV doesn't answer"
+    },
+    "phoneInputStepScan": "手机和电视连同一个 Wi-Fi，然后扫描二维码。",
+    "@phoneInputStepScan": {
+        "description": "First of three steps next to the QR code on the TV"
+    },
+    "phoneInputStepType": "用页面上的按键操控电视。打开输入框后，可以直接在手机上打字或说话。",
+    "@phoneInputStepType": {
+        "description": "Second of three steps next to the QR code on the TV"
+    },
+    "phoneInputStepKeep": "手机上别关这个页面，或者存成书签，以后就不用再扫了。",
+    "@phoneInputStepKeep": {
+        "description": "Third of three steps next to the QR code on the TV"
+    },
+    "phoneInputWaiting": "等待手机连接…",
+    "@phoneInputWaiting": {
+        "description": "Status next to the QR code on the TV while no phone has the page open"
+    },
+    "phoneInputConnected": "手机已连接",
+    "@phoneInputConnected": {
+        "description": "Status next to the QR code on the TV while a phone has the page open"
+    },
+    "phoneInputSettingSubtitle": "扫描二维码，用手机遥控电视、输入文字",
+    "@phoneInputSettingSubtitle": {
+        "description": "Subtitle of the TV setting that shows the QR code for using a phone as remote and keyboard"
     },
     "phoneInputFailed": "无法为手机打开输入页面，请检查电视是否已连接家庭网络。",
     "@phoneInputFailed": {
-        "description": "Shown on the TV when the phone page can't start"
+        "description": "Status next to the QR code on the TV when no phone can reach it"
     },
     "updateVerificationFailed": "无法按发布信息校验安装包，已放弃本次下载。",
     "@updateVerificationFailed": {

@@ -33,6 +33,7 @@ import '../../../../preference/user_preferences.dart';
 import '../../../../util/device_performance.dart';
 import '../../../../util/platform_detection.dart';
 import '../../../../util/playback_time_label.dart';
+import '../../../util/tv_phone_input.dart';
 import '../../../screensaver/bouncing_box.dart';
 import '../../../screensaver/screensaver_gradient_backdrops.dart';
 import '../../../screensaver/screensaver_view.dart';
@@ -2141,11 +2142,18 @@ class _SettingsSearchPreviewState extends State<SettingsSearchPreview> {
             style: TextStyle(fontSize: 22, color: AppColorScheme.onSurface),
           ),
           Container(width: 2, height: 26, color: AppColorScheme.accent),
-          if (VoiceSearchController.isSupported) ...[
+          if (VoiceSearchController.availability.value ||
+              TvPhoneInput.current != null) ...[
             const Spacer(),
             SizedBox.square(
               dimension: 52,
-              child: Icon(Icons.mic_none, size: 28, color: fieldIconColor),
+              child: Icon(
+                VoiceSearchController.availability.value
+                    ? Icons.mic_none
+                    : Icons.qr_code_2_rounded,
+                size: 28,
+                color: fieldIconColor,
+              ),
             ),
           ],
         ],
@@ -2226,6 +2234,7 @@ class _SettingsSearchPreviewState extends State<SettingsSearchPreview> {
                   keyboardController: _keyboard,
                   focusNode: _keyboardFocus,
                   inputPurpose: InputPurpose.search,
+                  isPreview: true,
                 ),
               ),
             ),

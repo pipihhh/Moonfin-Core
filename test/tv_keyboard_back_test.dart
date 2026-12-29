@@ -12,6 +12,23 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 400));
 }
 
+class _FakePhone implements KeyboardPhone {
+  final log = <String>[];
+
+  @override
+  void open({
+    required String Function() readText,
+    required ValueChanged<String> onText,
+    required VoidCallback onSubmit,
+  }) => log.add('open');
+
+  @override
+  Widget buildPage(BuildContext context) => const Text('phone page');
+
+  @override
+  void close() => log.add('close');
+}
+
 /// The app's back handling asks the keyboard to claim the press before it
 /// pops anything, so these pin the answers it relies on.
 void main() {
@@ -136,9 +153,7 @@ void main() {
   });
 
   testWidgets('back closes the phone page, then the keyboard', (tester) async {
-    CustomKeyboard.phonePageBuilder =
-        (context, {required text, required onText, required onSubmit}) =>
-            const Text('phone page');
+    final phone = CustomKeyboard.phone = _FakePhone();
     addTearDown(CustomKeyboard.resetInputs);
     final controller = TextEditingController(text: 'dune');
     addTearDown(controller.dispose);
@@ -164,10 +179,47 @@ void main() {
     await _settle(tester);
     expect(find.text('phone page'), findsNothing);
     expect(find.byType(CustomKeyboard), findsOneWidget);
+    expect(phone.log, ['open']);
 
     expect(CustomTVTextField.closeTopKeyboard(), isTrue);
     await _settle(tester);
     expect(find.byType(CustomKeyboard), findsNothing);
     expect(controller.text, 'dune');
+    expect(phone.log, ['open', 'close']);
+  });
+
+  testWidgets('the phone is let go when the keyboard is taken off screen', (
+    tester,
+  ) async {
+    final phone = CustomKeyboard.phone = _FakePhone();
+    addTearDown(CustomKeyboard.resetInputs);
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    final fieldKey = GlobalKey<CustomTVTextFieldState>();
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        home: Scaffold(
+          body: CustomTVTextField(
+            key: fieldKey,
+            controller: controller,
+            popParentOnKeyboardClose: false,
+          ),
+        ),
+      ),
+    );
+
+    fieldKey.currentState!.openKeyboard();
+    await _settle(tester);
+    navigator.currentState!.pop();
+    await _settle(tester);
+    expect(phone.log, ['open', 'close']);
+
+    fieldKey.currentState!.openKeyboard();
+    await _settle(tester);
+    await tester.pumpWidget(const SizedBox());
+    expect(phone.log, ['open', 'close', 'open', 'close']);
+    expect(tester.takeException(), isNull);
   });
 }
