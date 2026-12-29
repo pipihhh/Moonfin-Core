@@ -23,7 +23,6 @@ import '../../data/services/plugin_sync_service.dart';
 import '../../data/services/profile_picture_service.dart';
 import '../../data/services/server_pin_service.dart';
 import '../../util/platform_detection.dart';
-import '../../util/signed_in_server_features.dart';
 import '../../util/silo_failure_message.dart';
 import '../navigation/destinations.dart';
 import 'adaptive/adaptive_dialog.dart';
@@ -33,7 +32,6 @@ import '../screens/settings/settings_side_panel.dart';
 import 'navigation_layout.dart';
 import 'overlay_sheet.dart';
 import 'pin_entry_dialog.dart';
-import 'remote_control_dialog.dart';
 import 'settings/settings_panel.dart';
 import 'profile_carousel.dart';
 import 'focus/menu_action_row.dart';
@@ -561,11 +559,6 @@ class _AccountDialogState extends State<_AccountDialog> {
           activeIsSilo ? l10n.siloApproveSignIn : l10n.quickConnect,
           () => Navigator.of(context).pop(_AccountDialogAction.quickConnect),
         ),
-        if (activeServerSupports((f) => f.supportsRemoteControl))
-          action(l10n.remoteControl, () {
-            Navigator.of(context).pop();
-            showRemoteControlDialog(context);
-          }),
       ],
     ];
   }

@@ -95,11 +95,6 @@ class FeatureDetector {
   /// plugins have.
   bool get supportsFullMoonfinPlugin => _isJellyfin || _isEmby;
 
-  /// Remote control: listing the account's other sessions and sending them
-  /// play, pause and navigation commands (the Jellyfin/Emby Sessions API).
-  /// Silo has no equivalent, and its Watch Together is a separate protocol.
-  bool get supportsRemoteControl => !_isSilo;
-
   /// Hiding a library from the Latest rows (`UserConfiguration`'s
   /// `LatestItemsExcludes`, "Show in Latest Media" in the library settings).
   /// Silo has no such setting and keeps none for a client, so the switch

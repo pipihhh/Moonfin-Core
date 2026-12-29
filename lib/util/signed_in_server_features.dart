@@ -97,9 +97,8 @@ MediaServerClient? _itemServerClient(String? serverId) {
   return getIt<MediaServerClientFactory>().clientForServerOrActive(serverId);
 }
 
-/// Whether the active server supports [feature], for actions that act on it
-/// (remote control lists the active server's sessions, say). Answers true
-/// when no client is set up.
+/// Whether the active server supports [feature], for actions that act on it.
+/// Answers true when no client is set up.
 bool activeServerSupports(bool Function(FeatureDetector features) feature) =>
     itemServerSupports(null, feature);
 

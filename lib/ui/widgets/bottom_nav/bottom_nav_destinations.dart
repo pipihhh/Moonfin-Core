@@ -12,7 +12,6 @@ import '../../navigation/home_refresh_bus.dart';
 import '../../screens/downloads/downloads_panel.dart';
 import '../../screens/watch_party/watch_together_route.dart';
 import '../adaptive/sf_symbol.dart';
-import '../remote_control_dialog.dart';
 import '../seerr_icons.dart';
 import '../shuffle_overlay.dart';
 import '../user_menu_dialog.dart';
@@ -45,7 +44,6 @@ String bottomNavHubActionLabel(
       BottomNavHubAction.syncPlay => l10n.watchParties,
       BottomNavHubAction.quickConnect =>
         silo ? l10n.siloApproveSignIn : l10n.quickConnect,
-      BottomNavHubAction.remoteControl => l10n.remoteControl,
     };
 
 String bottomNavbarStyleLabel(
@@ -70,7 +68,6 @@ IconData bottomNavHubActionIcon(BottomNavHubAction action) => switch (action) {
       BottomNavHubAction.shuffle => Symbols.featured_seasonal_and_gifts_rounded,
       BottomNavHubAction.syncPlay => Icons.groups_rounded,
       BottomNavHubAction.quickConnect => Icons.devices,
-      BottomNavHubAction.remoteControl => Icons.settings_remote_rounded,
     };
 
 /// Filled when active and outlined when not, the way both platforms mark
@@ -186,7 +183,5 @@ void runBottomNavHubAction(BuildContext context, BottomNavHubAction action) {
       );
     case BottomNavHubAction.quickConnect:
       showQuickConnectCodeDialog(context);
-    case BottomNavHubAction.remoteControl:
-      showRemoteControlDialog(context);
   }
 }

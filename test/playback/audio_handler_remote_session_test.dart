@@ -253,7 +253,6 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(handler.isRemoteMode, isTrue);
-    expect(handler.activeRemoteJellyfinSessionId, 'sess-tv');
     expect(handler.mediaItem.value?.id, 'remote:sess-tv:ep-1');
     expect(handler.mediaItem.value?.title, 'The Beast in the Jungle');
     expect(
@@ -376,7 +375,7 @@ void main() {
     expect(handler.mediaItem.value?.id, 'song-1');
   });
 
-  test('omits seek controls and exposes active cast kind when non-seekable Cast session is active', () async {
+  test('omits seek controls when non-seekable Cast session is active', () async {
     remoteService.activeSessionNotifier.value = _remoteSession(
       sessionId: 'cast:googleCast:living-room',
       jellyfinSessionId: null,
@@ -385,8 +384,6 @@ void main() {
     );
     await Future<void>.delayed(Duration.zero);
 
-    expect(handler.activeRemoteJellyfinSessionId, isNull);
-    expect(handler.activeRemoteCastKind, CastTargetKind.googleCast);
     expect(handler.playbackState.value.controls, [
       MediaControl.pause,
       MediaControl.stop,

@@ -144,7 +144,6 @@ void main() {
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('Surprise me'), findsOneWidget);
       expect(find.text('Genres'), findsOneWidget);
-      expect(find.text('Remote Control'), findsOneWidget);
       // No Jellyfin client is signed in here, so Quick Connect has nothing
       // to authorize against.
       expect(find.text('Quick Connect'), findsNothing);
@@ -176,13 +175,16 @@ void main() {
     testWidgets('a long hub label wraps to a second line and grows its row',
         (tester) async {
       usePhoneView(tester, size: const Size(430, 932));
+      // Watch Parties is the longest label this hub can offer here.
+      await prefs.set(UserPreferences.syncPlayEnabled, true);
+      await prefs.set(UserPreferences.showSyncPlayButton, true);
       await tester.pumpWidget(bottomNavApp());
       await tester.pump();
 
       await tester.tap(find.text('You'));
       await tester.pumpAndSettle();
 
-      final wrapped = find.text('Remote Control');
+      final wrapped = find.text('Watch Parties');
       expect(
         tester.renderObject<RenderParagraph>(wrapped).didExceedMaxLines,
         isFalse,
@@ -191,7 +193,7 @@ void main() {
         tester.getSize(wrapped).height,
         tester.getSize(find.text('Genres')).height * 2,
       );
-      final height = tester.getSize(hubTile('Remote Control')).height;
+      final height = tester.getSize(hubTile('Watch Parties')).height;
       expect(height, greaterThan(72));
       expect(tester.getSize(hubTile('Surprise me')).height, height);
       expect(tester.getSize(hubTile('Genres')).height, height);

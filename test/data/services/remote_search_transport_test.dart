@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:moonfin/data/services/remote_search_sender.dart';
 import 'package:moonfin/data/services/remote_search_session.dart';
 import 'package:moonfin/data/services/websocket_message_parser.dart';
 import 'package:server_core/server_core.dart';
@@ -91,17 +90,18 @@ void main() {
           ),
         );
         final api = entry.value(dio);
-        final sender = RemoteSearchSender(
-          inputId: 'phone',
-          send: (name, arguments) =>
-              api.sendGeneralCommand('selected-tv', name, arguments: arguments),
-        );
-        sender.setText('élève 日本語 🦞');
-        await sender.flush();
-        sender.setText('');
-        await sender.flush();
+        Future<void> send(String name, [Map<String, String>? arguments]) =>
+            api.sendGeneralCommand('selected-tv', name, arguments: arguments);
+        await send('GoToSearch', {'MoonfinInputId': 'phone'});
+        var revision = 0;
+        for (final text in ['élève 日本語 🦞', '']) {
+          await send('SendString', {
+            'String': text,
+            'MoonfinInputId': 'phone',
+            'MoonfinRevision': '${++revision}',
+          });
+        }
         expect(values, ['', 'élève 日本語 🦞', '']);
-        sender.close();
         receiver!.close();
       },
     );

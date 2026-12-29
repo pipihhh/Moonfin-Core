@@ -19,7 +19,6 @@ import '../../../preference/bottom_nav_tabs.dart';
 import '../../../preference/preference_constants.dart';
 import '../../../preference/user_preferences.dart';
 import '../../../util/live_tv_library.dart';
-import '../../../util/signed_in_server_features.dart';
 import '../../../util/user_image_url.dart';
 import '../downloads_nav_slot.dart';
 import '../friends_nav_slot.dart';
@@ -149,7 +148,6 @@ class BottomNavController extends ChangeNotifier {
       shuffle: _prefs.get(UserPreferences.showShuffleButton),
       syncPlay: syncPlay,
       quickConnect: _activeServerHasQuickConnect,
-      remoteControl: activeServerSupports((f) => f.supportsRemoteControl),
       alsoOnBar: style == BottomNavbarStyle.split
           ? const {BottomNavTab.search}
           : const {},

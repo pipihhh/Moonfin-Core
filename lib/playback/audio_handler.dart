@@ -11,7 +11,6 @@ import 'package:server_core/server_core.dart';
 
 import '../data/models/aggregated_item.dart';
 import '../data/services/audiobook_resume_service.dart';
-import '../data/services/cast/cast_target.dart';
 import '../data/services/media_server_client_factory.dart';
 import '../util/audio_artwork_url.dart';
 import '../platform/pip_service.dart';
@@ -19,7 +18,6 @@ import '../util/platform_detection.dart';
 import '../preference/user_preferences.dart';
 import '../ui/navigation/app_router.dart';
 import '../ui/widgets/cast_mini_player.dart';
-import '../ui/widgets/remote_control_dialog.dart';
 import 'aether_backend.dart';
 import 'car_artwork.dart';
 import 'headless_session_bootstrap.dart';
@@ -100,10 +98,6 @@ class MoonfinAudioHandler extends BaseAudioHandler
       !PlatformDetection.isTV &&
       _remoteService?.activeSession != null;
   bool get isRemoteMode => _remoteMode && !_hasLocalItem;
-  String? get activeRemoteJellyfinSessionId =>
-      isRemoteMode ? _remoteService?.activeSession?.jellyfinSessionId : null;
-  CastTargetKind? get activeRemoteCastKind =>
-      isRemoteMode ? _remoteService?.activeSession?.castKind : null;
 
   // stop() cancels _subs; car/lock-screen commands can arrive afterwards, so
   // re-bind before acting on them.
@@ -1277,16 +1271,9 @@ Future<void> initAudioService({
           final navContext =
               appRouter.routerDelegate.navigatorKey.currentContext;
           if (navContext == null || !navContext.mounted) return;
-          final castKind = handler.activeRemoteCastKind;
-          final jellyfinSessionId = handler.activeRemoteJellyfinSessionId;
-          if (castKind != null && jellyfinSessionId == null) {
-            showCastControlsSheet(navContext);
-            return;
-          }
-          showRemoteControlDialog(
-            navContext,
-            initialSessionId: jellyfinSessionId,
-          );
+          // Does nothing unless a cast is active. Another device's own
+          // playback only brings the app forward.
+          showCastControlsSheet(navContext);
         });
   }
 
