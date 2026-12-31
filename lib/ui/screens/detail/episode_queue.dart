@@ -1,7 +1,4 @@
-import 'package:get_it/get_it.dart';
-
 import '../../../data/models/aggregated_item.dart';
-import '../../../data/services/media_server_client_factory.dart';
 import '../../../util/item_watch_state.dart';
 import '../../../util/season_queue_context.dart';
 
@@ -90,44 +87,4 @@ AggregatedItem? episodeToCarryOn(Iterable<AggregatedItem> episodes) {
   return partWayEpisode(unwatched) ??
       unwatched.where((e) => !isSpecialEpisode(e)).firstOrNull ??
       unwatched.firstOrNull;
-}
-
-/// What the episodes of a queue come with, so none has to be asked for when its
-/// turn comes.
-const seasonQueueFields = '$kSeasonQueueEpisodeFields,Overview';
-
-/// [listed], the season a page shows, as a queue to play [target] from. A page's
-/// list is a light one, so the season is read again, once, when [target] is
-/// missing from it or more is to play after it.
-Future<List<AggregatedItem>> seasonAsQueue(
-  List<AggregatedItem> listed,
-  AggregatedItem target, {
-  required String? seriesId,
-  required String? seasonId,
-}) async {
-  final at = episodeIndexIn(listed, target);
-  final ready =
-      at >= 0 &&
-      (seasonId == null ||
-          listed.skip(at + 1).every((e) => e.mediaSources.isNotEmpty));
-  if (ready || seriesId == null || seriesId.isEmpty) return listed;
-  try {
-    final client = GetIt.instance<MediaServerClientFactory>()
-        .clientForServerOrActive(target.serverId);
-    final data = await client.itemsApi.getEpisodes(
-      seriesId,
-      seasonId: seasonId,
-      fields: seasonQueueFields,
-    );
-    final full = [
-      for (final raw in (data['Items'] as List? ?? const []).whereType<Map>())
-        AggregatedItem(
-          id: raw['Id']?.toString() ?? '',
-          serverId: target.serverId,
-          rawData: raw.cast<String, dynamic>(),
-        ),
-    ];
-    if (at < 0 || episodeIndexIn(full, target) >= 0) return full;
-  } catch (_) {}
-  return listed;
 }

@@ -253,6 +253,9 @@ class _ItemsApi extends Mock implements ItemsApi, SeriesTrackPreferencesApi {
   /// The fields of every list of episodes asked for.
   final lists = <String?>[];
 
+  /// Holds back every list of episodes while it isn't completed.
+  Completer<void>? listHeld;
+
   /// The series ids track choices were read and saved under.
   final choicesOf = <String>[];
 
@@ -348,6 +351,7 @@ class _ItemsApi extends Mock implements ItemsApi, SeriesTrackPreferencesApi {
     String? fields,
   }) async {
     lists.add(fields);
+    await listHeld?.future;
     return {
       'Items': [
         for (final item
@@ -398,7 +402,7 @@ void main() {
     ]);
     when(
       () => api.getNextUp(
-        parentId: any(named: 'parentId'),
+        seriesId: any(named: 'seriesId'),
         limit: any(named: 'limit'),
         fields: any(named: 'fields'),
       ),
@@ -1038,6 +1042,12 @@ void main() {
       serveBoth();
     });
 
+    Future<void> closeApp(WidgetTester tester) async {
+      await tester.runAsync(manager.stop);
+      await unmount(tester);
+      manager.dispose();
+    }
+
     testWidgets('come back when it is opened again, and go on from there', (
       tester,
     ) async {
@@ -1056,7 +1066,7 @@ void main() {
       expect(resolver.asked.last.$1, 'large3');
       expect(resolver.asked.last.$2, 'mediasource_small3');
       expect(manager.subtitleStreamIndex, 3);
-      expect(api.asked, isEmpty, reason: 'the queue already has the versions');
+      expect(api.asked, isEmpty, reason: 'Play already asked about the next one');
 
       await tester.runAsync(manager.stop);
       await unmount(tester);
@@ -1085,7 +1095,27 @@ void main() {
       manager.dispose();
     });
 
-    testWidgets('the season\'s list brings the versions of all that follows', (
+    testWidgets('the most similar subtitle goes on when none has its title', (
+      tester,
+    ) async {
+      playbackApi.streams['mediasource_small3'] = tracks([
+        ('Audio', 'eng', 'AC3 5.1'),
+        ('Subtitle', 'eng', 'English'),
+        ('Subtitle', 'chi', '繁體'),
+        ('Subtitle', 'chi', '中上英下-NEW_ASS'),
+      ]);
+      startApp();
+      await open(tester, ['small2']);
+      await key(tester, LogicalKeyboardKey.select);
+      await manager.changeSubtitleTrack(3);
+      await manager.nextInQueue();
+      expect(manager.subtitleStreamIndex, 4);
+      await manager.nextInQueue();
+      expect(manager.subtitleStreamIndex, 3);
+      await closeApp(tester);
+    });
+
+    testWidgets('each move asks about the episode about to play alone', (
       tester,
     ) async {
       startApp();
@@ -1102,7 +1132,7 @@ void main() {
           for (final n in [2, 3, 4]) ('large$n', 'mediasource_small$n'),
         ],
       );
-      expect(api.asked, isEmpty);
+      expect(api.asked, ['large3', 'large4']);
       await tester.runAsync(manager.stop);
       await unmount(tester);
       manager.dispose();
@@ -1127,12 +1157,6 @@ void main() {
         manager.dispose();
       }
     });
-
-    Future<void> closeApp(WidgetTester tester) async {
-      await tester.runAsync(manager.stop);
-      await unmount(tester);
-      manager.dispose();
-    }
 
     /// Watches episode 2 on x265 with the second Chinese subtitle, then closes
     /// the app and starts it again.
@@ -1258,11 +1282,11 @@ void main() {
       expect(api.asked, ['large3']);
       await manager.nextInQueue();
       expect(resolver.asked.last.$2, 'mediasource_small4');
-      expect(api.asked, ['large3']);
+      expect(api.asked, ['large3', 'large4']);
       await closeApp(tester);
     });
 
-    testWidgets('Shuffle starts on what is saved, and moves on without asking', (
+    testWidgets('Shuffle starts on what is saved, and asks one at a time', (
       tester,
     ) async {
       for (var n = 1; n <= 4; n++) {
@@ -1280,7 +1304,7 @@ void main() {
       api.asked.clear();
       await manager.nextInQueue();
       expect(resolver.asked.last.$2, startsWith('mediasource_small'));
-      expect(api.asked, isEmpty);
+      expect(api.asked, [resolver.asked.last.$1]);
       await closeApp(tester);
     });
 
@@ -1313,35 +1337,84 @@ void main() {
       await closeApp(tester);
     });
 
-    testWidgets('pages ask for the light list and Play for the full one', (
+    /// A season of [count] episodes, each with both versions.
+    void serveLong(int count) {
+      final listed = [
+        for (var n = 1; n <= count; n++) episode('large', n),
+      ];
+      api
+        ..items = {
+          'show': _show(),
+          's6-large': {..._season(6), 'Id': 's6-large'},
+          for (final e in listed) e['Id'] as String: e,
+        }
+        ..seasons = {'s6-large': listed};
+    }
+
+    testWidgets('a season of 500 is never asked for to play an episode', (
       tester,
     ) async {
+      serveLong(500);
       for (final (page, items) in [
-        ('large1', <String>[]),
-        ('s6-large', ['large1']),
+        ('large1', ['large2']),
+        ('s6-large', ['large1', 'large2']),
       ]) {
         startApp();
         api.lists.clear();
         await open(tester, [page]);
-        expect(api.lists, isNotEmpty);
-        expect(
-          api.lists.where((f) => f!.contains('MediaSources')),
-          isEmpty,
-          reason: page,
-        );
+        final opened = [...api.lists];
         api
           ..asked.clear()
           ..lists.clear();
         await key(tester, LogicalKeyboardKey.select);
-        expect(api.lists, hasLength(1), reason: page);
-        expect(api.asked, items, reason: page);
+        expect(api.lists, isEmpty, reason: page);
+        expect(manager.queueService.items, hasLength(500));
+        expect(api.asked.toSet(), items.toSet(), reason: page);
+        api.asked.clear();
         for (var i = 0; i < 3; i++) {
           await manager.nextInQueue();
         }
-        expect(api.asked, items, reason: page);
+        expect(api.lists, isEmpty, reason: page);
+        expect(api.asked, ['large3', 'large4'], reason: page);
+        expect(opened.where((f) => f!.contains('Media')), isEmpty);
         await closeApp(tester);
         await prefs.setItemVersion('large1', null);
       }
+    });
+
+    testWidgets("Play from the show's page asks for a light list", (
+      tester,
+    ) async {
+      startApp();
+      await open(tester, ['show']);
+      api.lists.clear();
+      await key(tester, LogicalKeyboardKey.select);
+      expect(resolver.asked.single.$1, 'large1');
+      expect(manager.queueService.items, hasLength(4));
+      expect(api.lists, everyElement('Overview,RunTimeTicks,UserData'));
+      await closeApp(tester);
+    });
+
+    testWidgets('a list that never comes holds Play for five seconds at most', (
+      tester,
+    ) async {
+      api.nextUp = [episode('large', 1)];
+      startApp();
+      await open(tester, ['show']);
+      final held = api.listHeld = Completer<void>();
+      await key(tester, LogicalKeyboardKey.select);
+      expect(resolver.asked, isEmpty);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(resolver.asked.map((ask) => ask.$1), ['large1']);
+      final queue = [...manager.queueService.items];
+      expect(queue, hasLength(1));
+
+      held.complete();
+      await settle(tester);
+      expect(resolver.asked, hasLength(1));
+      expect(manager.queueService.items, queue);
+      await closeApp(tester);
     });
 
     testWidgets("Silo is asked and told under the show's own id", (

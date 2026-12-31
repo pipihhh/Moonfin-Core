@@ -6,8 +6,8 @@ import 'media_source_summary.dart';
 /// null to leave the choice to the server.
 ///
 /// The same name counts most, once what names the episode is taken out of it.
-/// Without one, a version has to share the resolution and HDR kind. The codec
-/// and then the closest bitrate settle what is left. All of these are read out
+/// Without one, a version has to share the resolution and HDR kind. The codec,
+/// the most words in common and then the closest bitrate settle what is left. All of these are read out
 /// of the names while a version is unprobed and lists no streams.
 Map<String, dynamic>? matchVersion({
   required AggregatedItem from,
@@ -28,9 +28,9 @@ Map<String, dynamic>? matchVersion({
   // A name every version carries tells none of them apart.
   if (named.isNotEmpty && named.length < versions.length) {
     final alike = _samePicture(named, playing);
-    return _closest(alike.isEmpty ? named : alike, playing);
+    return _closest(alike.isEmpty ? named : alike, playing, name, to);
   }
-  return _closest(_samePicture(versions, playing), playing);
+  return _closest(_samePicture(versions, playing), playing, name, to);
 }
 
 final _episodeMarkers = [
@@ -148,14 +148,22 @@ List<Map<String, dynamic>> _samePicture(
   }).toList();
 }
 
-/// The one with [playing]'s codec, then the closest bitrate, then the first.
+/// The one with [playing]'s codec, then the most words of its [name], such as
+/// the source and the release group, then the closest bitrate, then the first.
 Map<String, dynamic>? _closest(
   List<Map<String, dynamic>> versions,
   Map<String, dynamic> playing,
+  String name,
+  AggregatedItem to,
 ) {
   final read = _reader(versions, playing);
   final codec = read(playing).codec;
   final sameCodec = versions.where((v) => read(v).codec == codec).toList();
+  final words = name.split(' ').toSet();
+  int shared(Map<String, dynamic> v) =>
+      _versionName(v, to).split(' ').toSet().intersection(words).length;
+  final candidates = sameCodec.isEmpty ? versions : sameCodec;
+  final most = candidates.map(shared).fold(0, (a, b) => a > b ? a : b);
   final bitrate = playing['Bitrate'] as num?;
   num distance(Map<String, dynamic> v) {
     final other = v['Bitrate'] as num?;
@@ -165,7 +173,7 @@ Map<String, dynamic>? _closest(
   }
 
   Map<String, dynamic>? best;
-  for (final version in sameCodec.isEmpty ? versions : sameCodec) {
+  for (final version in candidates.where((v) => shared(v) == most)) {
     if (best == null || distance(version) < distance(best)) best = version;
   }
   return best;

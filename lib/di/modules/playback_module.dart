@@ -129,6 +129,13 @@ void wireTrackSelectors(PlaybackManager manager, UserPreferences prefs) {
     );
   };
 
+  manager.similarTracks = (streams, picked) => mostSimilarTracks(
+    streams,
+    title: (picked['Title'] ?? picked['DisplayTitle']) as String? ?? '',
+    hearingImpaired: isSdhSubtitleStream(picked),
+    codec: picked['Codec'] as String? ?? '',
+  );
+
   manager
       .subtitleTrackSelector = (subtitleStreams, audioStreams, explicitIndex) {
     if (explicitIndex != null) return explicitIndex;
@@ -177,13 +184,7 @@ void wireTrackMemory(
   required MediaServerClient? Function(String serverId) clientFor,
   required Future<bool> Function(String itemId) isDownloaded,
 }) {
-  // The episode the version of the one before was carried onto, and whether
-  // that one had nothing like the show's version.
-  String? carriedOnto;
-  var fellBack = false;
-
   manager.startSelector = (item, {previousItem, previousStream}) async {
-    carriedOnto = null;
     if (item is! AggregatedItem || item.type == 'Audio') return null;
     final client = clientFor(item.serverId);
     if (client == null) return null;
@@ -196,15 +197,21 @@ void wireTrackMemory(
     // Silo plans the version along with the rest of the stream.
     final choosesVersion = client.serverType != ServerType.silo;
 
-    // A queue built from a list can hold episodes without their versions. The
-    // entry keeps the answer, so nothing asks for it again.
+    // A queue built from a list holds episodes without their versions, so the
+    // one about to play is asked about. Its chapters come along for the player
+    // and its cast, which would ask for them next.
     Future<void> listVersions(AggregatedItem episode) async {
       if (episode.mediaSources.isNotEmpty) return;
       final full = await client.itemsApi.getItem(
         episode.id,
-        fields: 'MediaSources,MediaStreams',
+        fields: 'MediaSources,MediaStreams,Chapters,People',
       );
-      for (final key in const ['MediaSources', 'MediaStreams']) {
+      for (final key in const [
+        'MediaSources',
+        'MediaStreams',
+        'Chapters',
+        'People',
+      ]) {
         if (full[key] case final listed?) episode.rawData[key] = listed;
       }
     }
@@ -217,15 +224,19 @@ void wireTrackMemory(
         isSameShow(previousItem, item)) {
       await listVersions(item);
       if (item.mediaSources.length > 1) {
-        await listVersions(previousItem);
-        final alike = matchVersion(
-          from: previousItem,
-          playing: _playedVersion(previousItem, previousStream),
-          to: item,
-          versions: item.mediaSources,
-        );
+        // The show's version is the one playing, or the one that comes back
+        // after an episode without it.
+        var alike = versionLikeShows(prefs, item);
+        if (alike == null && !hasShowVersion(prefs, item)) {
+          await listVersions(previousItem);
+          alike = matchVersion(
+            from: previousItem,
+            playing: _playedVersion(previousItem, previousStream),
+            to: item,
+            versions: item.mediaSources,
+          );
+        }
         if (alike != null) {
-          carriedOnto = item.id;
           return (version: alike, audio: null, subtitle: null);
         }
       }
@@ -263,16 +274,13 @@ void wireTrackMemory(
     final played = _playedVersion(item, stream);
     // One the item doesn't list can't be told from its others by name.
     if (played['Id'] == null) return;
-    // An episode with nothing like the show's version plays another, which
-    // says nothing of the show, and nor does following on from it.
+    // The one most like the show's can still be another, and with nothing alike
+    // the default plays. Neither says anything new of the show.
     final alike = versionLikeShows(prefs, item);
-    fellBack =
-        hasShowVersion(prefs, item) &&
-        (alike == null ||
-            (fellBack &&
-                carriedOnto == item.id &&
-                alike['Id'] != played['Id']));
-    if (fellBack) return;
+    if (hasShowVersion(prefs, item) &&
+        (alike == null || alike['Id'] == played['Id'])) {
+      return;
+    }
     unawaited(rememberShowVersion(prefs, item, played));
   };
   manager.onSubtitleTrackChanged = (itemId, index) {
@@ -556,10 +564,6 @@ Future<List<dynamic>> nextSeasonItemsProvider(
     final playableEpisodes = nextSeasonEpisodes
         .where(isEligibleNextEpisodeCandidate)
         .toList();
-    if (playableEpisodes.isEmpty ||
-        playableEpisodes.first.mediaSources.isEmpty) {
-      return const <dynamic>[];
-    }
     return playableEpisodes;
   } catch (_) {
     return const <dynamic>[];

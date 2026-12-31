@@ -1,10 +1,10 @@
 import '../data/models/aggregated_item.dart';
 
-/// What an episode needs to stand in a playback queue: its streams, so audio
-/// and subtitle picks carry over onto it, and its chapters for the player.
+/// What an episode needs to stand in a playback queue. Its versions, streams
+/// and chapters are asked for when it plays, since a season can hold hundreds.
 const kSeasonQueueEpisodeFields =
     'Type,UserData,SeriesName,ParentIndexNumber,IndexNumber,SeriesId,SeasonId,'
-    'MediaSources,MediaStreams,RunTimeTicks,Chapters';
+    'RunTimeTicks';
 
 /// Servers file specials under season 0, but a special with AirsBefore/AirsAfter
 /// metadata is displayed — and played — inside another season once the library

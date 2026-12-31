@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moonfin/data/models/series_track_preference.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/util/subtitle_track_logic.dart';
 import 'fixture_loader.dart';
@@ -819,6 +820,89 @@ void main() {
       expect(matchSeriesTrackIndex(streams: episode, pref: pref), 10);
     });
   });
+  group('the most similar track stands in for the one remembered', () {
+    Map<String, dynamic> track(
+      int index,
+      String title, {
+      String language = 'chi',
+      String codec = 'ass',
+      bool forced = false,
+      bool sdh = false,
+    }) => {
+      'Type': 'Subtitle',
+      'Index': index,
+      'Language': language,
+      'Title': title,
+      'Codec': codec,
+      'IsForced': forced,
+      'IsHearingImpaired': sdh,
+    };
+
+    int? pick(Map<String, dynamic> picked, List<Map<String, dynamic>> next) {
+      final saved = createSeriesTrackPreferenceFromStream(
+        streams: [picked],
+        selectedIndex: picked['Index'] as int,
+      );
+      return matchSeriesTrackIndex(
+        streams: next,
+        // As it is read back the next day.
+        pref: SeriesTrackPreference.fromRawString(saved.toRawString()),
+      );
+    }
+
+    test('by the characters of a Chinese title', () {
+      final next = [
+        track(1, '繁體'),
+        track(2, '简英双语'),
+        track(3, '简体中文'),
+      ];
+      expect(pick(track(9, '简体&英文'), next), 3);
+      expect(pick(track(9, '双语特效'), next), 2);
+      expect(pick(track(9, '繁體中字'), next.take(2).toList()), 1);
+    });
+
+    test('forced and hard of hearing alike before the title', () {
+      final next = [
+        track(1, 'English Studio', language: 'eng', forced: true),
+        track(2, 'English Studio', language: 'eng', sdh: true),
+        track(3, 'Full', language: 'eng'),
+      ];
+      Map<String, dynamic> picked({bool forced = false, bool sdh = false}) =>
+          track(9, 'Studio One', language: 'eng', forced: forced, sdh: sdh);
+      expect(pick(picked(), next), 3);
+      expect(pick(picked(sdh: true), next), 2);
+      expect(pick(picked(forced: true), next), 1);
+    });
+
+    test('then the format, then the order', () {
+      final next = [
+        track(1, '简体 A', codec: 'subrip'),
+        track(2, '简体 B'),
+        track(3, '简体 C'),
+      ];
+      expect(pick(track(9, '简体 Z'), next), 2);
+      expect(pick(track(9, '简体 Z', codec: 'pgs'), next), 1);
+    });
+
+    test('never one of another language', () {
+      expect(
+        pick(track(9, '简体'), [track(1, '简体', language: 'jpn')]),
+        isNull,
+      );
+    });
+
+    test('and a choice saved without the new parts still counts', () {
+      const old = '{"language":"chi","title":"简体&英文","relativeIndex":0}';
+      expect(
+        matchSeriesTrackIndex(
+          streams: [track(1, '繁體'), track(2, '简体中文')],
+          pref: SeriesTrackPreference.fromRawString(old),
+        ),
+        2,
+      );
+    });
+  });
+
   group('forced tracks in a language nobody reads', () {
     final foreignForced = <Map<String, dynamic>>[
       {'Index': 1, 'Language': 'ces', 'Title': 'Forced', 'IsForced': true},

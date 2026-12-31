@@ -4850,27 +4850,19 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
         final hasProgress =
             (targetEpisode.playbackPosition?.inMilliseconds ?? 0) > 0 ||
             (targetEpisode.playedPercentage ?? 0) > 0;
+        // On a season, follow the list as displayed so playback carries on
+        // through the season instead of stopping after this one item.
+        final (:queue, index: startIndex) = queueStartingAt([
+          if (item.type == 'Season')
+            for (final e in _vm.episodes)
+              if (e.id == targetEpisode.id || isEligibleNextEpisodeCandidate(e))
+                e,
+        ], targetEpisode);
         final played = await launchPlayerWhilePreparing(
           context,
           manager: manager,
           destination: Destinations.videoPlayer,
           startPlayback: (launchSession) async {
-            // On a season, follow the list as displayed so playback carries on
-            // through the season instead of stopping after this one item.
-            final season = item.type == 'Season'
-                ? await seasonAsQueue(
-                    _vm.episodes,
-                    targetEpisode,
-                    seriesId: item.seriesId,
-                    seasonId: item.id,
-                  )
-                : const <AggregatedItem>[];
-            final (:queue, index: startIndex) = queueStartingAt([
-              for (final e in season)
-                if (e.id == targetEpisode.id ||
-                    isEligibleNextEpisodeCandidate(e))
-                  e,
-            ], targetEpisode);
             await runPlaybackStart(
               launchSession,
               () => manager.playItems(

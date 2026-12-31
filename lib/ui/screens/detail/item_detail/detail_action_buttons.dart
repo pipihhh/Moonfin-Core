@@ -3976,16 +3976,25 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     return _mapRawItemsForServer(data['Items'], artist.serverId);
   }
 
-  /// What the items of a queue come with, so none of them has to be asked for
-  /// when its turn comes.
-  static const _queueFields = seasonQueueFields;
+  /// What the items of a queue come with. Each one's versions and streams are
+  /// asked for when it plays.
+  static const _queueFields = 'Overview,RunTimeTicks,UserData';
 
-  Future<AggregatedItem> _ensureHydrated(AggregatedItem target) async {
-    return target.mediaSources.isNotEmpty ? target : _fullItem(target);
+  /// The episodes of [seriesId], or of one season, for a queue. Throws when the
+  /// server takes too long, since the episode to play can go without the rest.
+  Future<List<AggregatedItem>> _episodesForQueue(
+    AggregatedItem item,
+    String seriesId, {
+    String? seasonId,
+  }) async {
+    final data = await _clientForItem(item).itemsApi
+        .getEpisodes(seriesId, seasonId: seasonId, fields: _queueFields)
+        .timeout(PlaybackManager.startLookupTimeout);
+    return _mapRawItemsForServer(data['Items'], item.serverId);
   }
 
-  /// [target] with all the server knows of it, more than any list carries.
-  Future<AggregatedItem> _fullItem(AggregatedItem target) async {
+  Future<AggregatedItem> _ensureHydrated(AggregatedItem target) async {
+    if (target.mediaSources.isNotEmpty) return target;
     try {
       final client = _clientForItem(target);
       final fullData = await client.itemsApi.getItem(target.id);
@@ -4180,7 +4189,6 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   }
 
   Future<List<AggregatedItem>> _shuffleQueueForItem(AggregatedItem item) async {
-    const shuffleQueueFields = 'Overview,RunTimeTicks,UserData';
     switch (item.type) {
       case 'Series':
         if (viewModel.episodes.length > 1) {
@@ -4188,29 +4196,21 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         }
         return _loadSeriesEpisodesForShuffle(item, fields: _queueFields);
       case 'Season':
-        final episodes = viewModel.episodes;
-        return episodes.isEmpty
-            ? episodes
-            : seasonAsQueue(
-                episodes,
-                episodes.first,
-                seriesId: item.seriesId,
-                seasonId: item.id,
-              );
+        return viewModel.episodes;
       case 'BoxSet':
         if (viewModel.collectionItems.length > 1) {
           return viewModel.collectionItems;
         }
         return _loadFolderPlayableItemsForShuffle(
           item,
-          fields: shuffleQueueFields,
+          fields: _queueFields,
         );
       case 'Folder':
       case 'CollectionFolder':
       case 'UserView':
         return _loadFolderPlayableItemsForShuffle(
           item,
-          fields: shuffleQueueFields,
+          fields: _queueFields,
         );
       case 'MusicArtist':
       case 'AlbumArtist':
@@ -4312,13 +4312,10 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   /// it. So for a special, ask about the seasons of its neighbors in aired
   /// order. The one that lists it is the one to queue. Regular episodes take
   /// the first candidate, their own season, on the first request.
-  Future<List<AggregatedItem>> _seasonQueueContaining(
-    MediaServerClient client, {
+  Future<List<AggregatedItem>> _seasonQueueContaining({
     required String seriesId,
-    required String serverId,
     required AggregatedItem target,
     required List<AggregatedItem> airedEpisodes,
-    required String fields,
   }) async {
     final candidates = <String>[];
     void addCandidate(String? seasonId) {
@@ -4347,20 +4344,18 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
 
     for (final seasonId in candidates) {
       try {
-        final seasonData = await client.itemsApi.getEpisodes(
+        final seasonEpisodes = await _episodesForQueue(
+          target,
           seriesId,
           seasonId: seasonId,
-          fields: fields,
-        );
-        final seasonEpisodes = _mapRawItemsForServer(
-          seasonData['Items'],
-          serverId,
         );
         if (episodeIndexIn(seasonEpisodes, target) < 0) continue;
         final playable = seasonEpisodes
             .where(isEligibleNextEpisodeCandidate)
             .toList();
         if (playable.isNotEmpty) return playable;
+      } on TimeoutException {
+        break;
       } catch (_) {}
     }
     return const <AggregatedItem>[];
@@ -4401,7 +4396,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
             queued.id == pageItem.id &&
             pageItem.mediaSources.isNotEmpty
         ? Future.value(pageItem)
-        : _fullItem(queued);
+        : _ensureHydrated(queued);
     final truncated = _truncateQueueIfImmediateNextUnplayable(
       queue,
       startIndex: index,
@@ -4702,9 +4697,6 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       () async {
         switch (item.type) {
           case 'Series':
-            const episodeQueueFields = 'Overview,RunTimeTicks,UserData';
-
-            final client = _clientForItem(item);
             final ws = watchStateOf(item);
             final isFullyWatched = ws.isFullyWatched;
             final isFullyUnwatched = ws.isFullyUnwatched;
@@ -4720,15 +4712,22 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                     !isSpecialEpisode(shownNextUp)
                 ? shownNextUp
                 : null;
-            final allEpisodes = knownNextUp != null
-                ? <AggregatedItem>[]
-                : _mapRawItemsForServer(
-                    (await client.itemsApi.getEpisodes(
-                      item.id,
-                      fields: episodeQueueFields,
-                    ))['Items'],
-                    item.serverId,
-                  ).where(isEligibleNextEpisodeCandidate).toList();
+            var listCame = true;
+            var allEpisodes = <AggregatedItem>[];
+            if (knownNextUp == null) {
+              try {
+                allEpisodes = await _episodesForQueue(item, item.id);
+              } catch (_) {
+                // What the page knows says which episode to play, alone.
+                listCame = false;
+                allEpisodes = viewModel.seriesEpisodes.isEmpty
+                    ? [?shownNextUp]
+                    : viewModel.seriesEpisodes;
+              }
+              allEpisodes = allEpisodes
+                  .where(isEligibleNextEpisodeCandidate)
+                  .toList();
+            }
 
             if (knownNextUp == null && allEpisodes.isEmpty) {
               if (context.mounted) {
@@ -4785,14 +4784,13 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                   allEpisodes.first;
             }
 
-            final playableSeasonEpisodes = await _seasonQueueContaining(
-              client,
-              seriesId: item.id,
-              serverId: item.serverId,
-              target: targetEpisode,
-              airedEpisodes: allEpisodes,
-              fields: _queueFields,
-            );
+            final playableSeasonEpisodes = listCame
+                ? await _seasonQueueContaining(
+                    seriesId: item.id,
+                    target: targetEpisode,
+                    airedEpisodes: allEpisodes,
+                  )
+                : const <AggregatedItem>[];
             final (queue: queueEpisodes, index: idx) = queueStartingAt(
               playableSeasonEpisodes,
               targetEpisode,
@@ -4862,15 +4860,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                     ? episodeToCarryOn(episodes) ?? latestRewatch(episodes)
                     : episodes.where((e) => !e.isPlayed).firstOrNull) ??
                 episodes.first;
-            final season = await seasonAsQueue(
-              episodes,
-              target,
-              seriesId: item.seriesId,
-              seasonId: item.id,
-            );
-            ensureLaunchStillWanted(launchSession);
             final (queue: queueEpisodes, index: idx) = queueStartingAt(
-              season.where(isEligibleNextEpisodeCandidate).toList(),
+              episodes,
               target,
             );
             final (selectedEpisode, seasonQueue) =
@@ -4926,18 +4917,28 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
             );
 
           case 'Episode':
-            // Matches the list on screen, which for an inlined special is the
-            // season being browsed rather than Specials.
-            final fromShownSeason =
-                onPage || episodeIndexIn(viewModel.episodes, item) >= 0;
-            final episodes = await seasonAsQueue(
-              viewModel.episodes,
-              item,
-              seriesId: item.seriesId,
-              seasonId: fromShownSeason
-                  ? viewModel.effectiveSeasonId ?? item.seasonId
-                  : item.seasonId ?? viewModel.effectiveSeasonId,
-            );
+            var episodes = viewModel.episodes;
+            final seriesId = item.seriesId;
+            // The page's list does when it's of the same season. Only a start
+            // without one, before it loaded say, asks.
+            final inHand =
+                episodeIndexIn(episodes, item) >= 0 ||
+                episodes.any(
+                  (e) => e.parentIndexNumber == item.parentIndexNumber,
+                );
+            if (!inHand && seriesId != null && seriesId.isNotEmpty) {
+              try {
+                episodes = await _episodesForQueue(
+                  item,
+                  seriesId,
+                  // Matches the list on screen, which for an inlined special is
+                  // the season being browsed rather than Specials.
+                  seasonId: onPage
+                      ? viewModel.effectiveSeasonId ?? item.seasonId
+                      : item.seasonId ?? viewModel.effectiveSeasonId,
+                );
+              } catch (_) {}
+            }
             ensureLaunchStillWanted(launchSession);
 
             final (queue: playableEpisodes, index: idx) = queueStartingAt(
@@ -5014,7 +5015,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                 if (startIndex >= 0) {
                   ensureLaunchStillWanted(launchSession);
                   var targetItem = playableQueue[startIndex];
-                  targetItem = await _fullItem(targetItem);
+                  targetItem = await _ensureHydrated(targetItem);
                   playableQueue[startIndex] = targetItem;
                   ensureLaunchStillWanted(launchSession);
 
@@ -5101,7 +5102,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
 
             ensureLaunchStillWanted(launchSession);
             var targetItem = playableQueue[startIndex];
-            targetItem = await _fullItem(targetItem);
+            targetItem = await _ensureHydrated(targetItem);
             playableQueue[startIndex] = targetItem;
             ensureLaunchStillWanted(launchSession);
 
@@ -5426,10 +5427,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         if (playableQueue.isEmpty || launchGone()) return null;
         shuffled = List<AggregatedItem>.from(playableQueue)..shuffle();
       }
-      // A season's own list has the sources, though not the rest.
-      shuffled[0] = item.type == 'Season'
-          ? await _fullItem(shuffled.first)
-          : await _ensureHydrated(shuffled.first);
+      shuffled[0] = await _ensureHydrated(shuffled.first);
       if (launchGone()) return null;
       final isAudio = shuffled.every((queuedItem) {
         final mediaType = queuedItem.rawData['MediaType'] as String?;

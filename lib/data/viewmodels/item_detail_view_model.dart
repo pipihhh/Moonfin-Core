@@ -32,7 +32,6 @@ import '../utils/episode_cast_utils.dart';
 import '../utils/playlist_utils.dart';
 import '../../preference/seerr_preferences.dart';
 import '../../util/episode_playability.dart';
-import '../../util/season_queue_context.dart';
 import '../../util/seerr_credits.dart';
 import '../../util/trace.dart';
 import '../../util/track_memory.dart';
@@ -2175,8 +2174,7 @@ class ItemDetailViewModel extends ChangeNotifier {
       final data = await _client.itemsApi.getNextUp(
         seriesId: itemId,
         limit: 1,
-        // The one episode a Play here can start as it is.
-        fields: '$kSeasonQueueEpisodeFields,Overview',
+        fields: _episodeOverviewFields,
       );
       final items = (data['Items'] as List?) ?? [];
       if (items.isNotEmpty) {

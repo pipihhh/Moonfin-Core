@@ -12,7 +12,7 @@ import '../../../util/season_queue_context.dart';
 import '../../../util/episode_labels.dart';
 import '../detail/episode_queue.dart';
 
-const _episodeFields = '$kSeasonQueueEpisodeFields,Overview,People';
+const _episodeFields = '$kSeasonQueueEpisodeFields,Overview';
 
 /// Only an episode of a series has a season to browse, so a movie, a channel
 /// or a track never gets the button. Nor does a download playing offline, or a

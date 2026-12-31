@@ -463,7 +463,7 @@ void main() {
     expect(asks(), [('e2', 'e2-b')]);
   });
 
-  test('what follows a fallback leaves the version of the show', () async {
+  test('the version of the show comes back after a fallback', () async {
     start(
       on: {
         ...server,
@@ -480,7 +480,7 @@ void main() {
     await playB([episode('e1'), episode('odd'), episode('after')]);
     await manager.nextInQueue();
     await manager.nextInQueue();
-    expect(asks(), [('odd', null), ('after', 'after-c')]);
+    expect(asks(), [('odd', null), ('after', 'after-b')]);
     await manager.playItems([episode('e3')]);
     expect(asks().last, ('e3', 'e3-b'));
   });
@@ -491,6 +491,70 @@ void main() {
     await manager.playItems([episode('e2')], mediaSourceId: 'e2-a');
     await manager.playItems([episode('e3')]);
     expect(asks(), [('e2', 'e2-a'), ('e3', 'e3-a')]);
+  });
+
+  group('of six versions', () {
+    const kinds = [
+      '2160p.UHD.BluRay.REMUX.DV.HEVC.TrueHD.7.1-GRPA',
+      '2160p.WEB-DL.HDR.HEVC.DDP5.1-GRPB',
+      '1080p.BluRay.REMUX.H.264.DTS-HD.MA.5.1-GRPA',
+      '1080p.BluRay.x265.10bit.AC3-GRPC',
+      '1080p.BluRay.x265.10bit.AC3-GRPD',
+      '720p.WEB-DL.H.264.AAC-GRPB',
+    ];
+    const titles = ['Pilot', 'The Long Way', 'Ashes', 'Home Again'];
+
+    /// Each episode lists them in an order of its own, unprobed, under a title
+    /// the server words differently.
+    Map<String, List<Map<String, dynamic>>> six({(int, int)? without}) => {
+      for (var e = 0; e < 4; e++)
+        'n$e': [
+          for (var i = 0; i < 6; i++)
+            if (((i * 5 + e) % 6) case final k when without != (e, k))
+              {
+                'Id': 'n$e-$k',
+                'Name': 'Show.S01E0${e + 1}.'
+                    '${titles[e].replaceAll(' ', '.')}.${kinds[k]}',
+                'MediaStreams': <Map<String, dynamic>>[],
+              },
+        ],
+    };
+
+    for (var k = 0; k < 6; k++) {
+      test('${kinds[k]} goes on with its own kind', () async {
+        start(on: six());
+        await manager.playItems([
+          for (var e = 0; e < 3; e++) episode('n$e'),
+        ], mediaSourceId: 'n0-$k');
+        await manager.nextInQueue();
+        await manager.nextInQueue();
+        expect(asks(), [for (var e = 0; e < 3; e++) ('n$e', 'n$e-$k')]);
+        // The next day.
+        start(on: six());
+        await manager.playItems([episode('n3')]);
+        expect(asks(), [('n3', 'n3-$k')]);
+      });
+
+      test('${kinds[k]} comes back after an episode without it', () async {
+        start(on: six(without: (1, k)));
+        await manager.playItems([
+          for (var e = 0; e < 3; e++) episode('n$e'),
+        ], mediaSourceId: 'n0-$k');
+        await manager.nextInQueue();
+        // The nearest of its picture, or the server's default.
+        expect(
+          asks().last.$2,
+          switch (k) {
+            2 => isIn(['n1-3', 'n1-4']),
+            3 => 'n1-4',
+            4 => 'n1-3',
+            _ => isNull,
+          },
+        );
+        await manager.nextInQueue();
+        expect(asks().last, ('n2', 'n2-$k'));
+      });
+    }
   });
 
   group('tracks are matched in the version that plays', () {

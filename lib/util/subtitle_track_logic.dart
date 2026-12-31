@@ -415,8 +415,9 @@ String _normalizedStreamTitle(Map<String, dynamic> stream) => _normalizedTitle(
 /// none of them can be it.
 ///
 /// The title comes first because it survives files listing their tracks in a
-/// different order, then the position among same-language tracks, then a looser
-/// title match for releases that word the same track slightly differently.
+/// different order, then the most similar track of the language: forced or for
+/// the hard of hearing alike, the most words of the title, the format, and
+/// then the position among them.
 int? matchSeriesTrackIndex({
   required List<Map<String, dynamic>> streams,
   required SeriesTrackPreference pref,
@@ -453,19 +454,76 @@ int? matchSeriesTrackIndex({
 
   // Position only counts tracks of the same kind as the remembered one, so a
   // forced track listed first can't stand in for the full one.
-  final prefForced = _forcedTitle.hasMatch(targetTitle);
+  final prefForced = pref.forced || _forcedTitle.hasMatch(targetTitle);
   final sameKind = matchingStreams
       .where((s) => isForcedSubtitleStream(s) == prefForced)
       .toList();
   final positional = sameKind.isEmpty ? matchingStreams : sameKind;
 
-  if (pref.relativeIndex >= 0 && pref.relativeIndex < positional.length) {
-    return positional[pref.relativeIndex]['Index'] as int?;
+  final position = pref.relativeIndex;
+  final atPosition = position >= 0 && position < positional.length
+      ? positional[position]
+      : null;
+  // Without a title the position says the most.
+  if (targetTitle.isEmpty) {
+    return (atPosition ?? positional.first)['Index'] as int?;
   }
 
-  return _titleMatch(positional, targetTitle) ??
-      positional.first['Index'] as int?;
+  final alike = mostSimilarTracks(
+    positional,
+    title: targetTitle,
+    hearingImpaired: pref.hearingImpaired,
+    codec: pref.codec,
+  );
+  return (alike.contains(atPosition)
+          ? atPosition!
+          : alike.first)['Index']
+      as int?;
 }
+
+/// Those of [streams], tracks of one language, most like the one described:
+/// for the hard of hearing alike, then the most words of the title, then the
+/// format. Never empty unless [streams] is.
+List<Map<String, dynamic>> mostSimilarTracks(
+  List<Map<String, dynamic>> streams, {
+  required String title,
+  bool hearingImpaired = false,
+  String codec = '',
+}) {
+  if (streams.isEmpty) return streams;
+  List<Map<String, dynamic>> best(
+    List<Map<String, dynamic>> streams,
+    int Function(Map<String, dynamic> stream) score,
+  ) {
+    final top = streams.map(score).reduce((a, b) => a > b ? a : b);
+    return streams.where((s) => score(s) == top).toList();
+  }
+
+  final sdh = hearingImpaired || isSdhSubtitleStream({'Title': title});
+  final words = _titleWords(title);
+  var alike = best(streams, (s) => isSdhSubtitleStream(s) == sdh ? 1 : 0);
+  alike = best(
+    alike,
+    (s) => _titleWords(_normalizedStreamTitle(s)).intersection(words).length,
+  );
+  if (codec.isEmpty) return alike;
+  return best(alike, (s) => _codecOf(s) == codec.toLowerCase() ? 1 : 0);
+}
+
+/// The words of a track's title. Chinese, Japanese and Korean put no spaces
+/// between theirs, so there each character counts.
+Set<String> _titleWords(String title) => {
+  for (final match in _titleWord.allMatches(title.toLowerCase())) match[0]!,
+};
+const _unspaced =
+    r'\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}';
+final _titleWord = RegExp(
+  '[$_unspaced]|(?:(?![$_unspaced])[\\p{L}\\p{N}])+',
+  unicode: true,
+);
+
+String _codecOf(Map<String, dynamic> stream) =>
+    (stream['Codec'] as String? ?? '').toLowerCase();
 
 /// The first stream whose title reads as [targetTitle], or null. A [loose]
 /// match also accepts one title containing the other, for releases that word
@@ -507,7 +565,7 @@ SeriesTrackPreference createSeriesTrackPreferenceFromStream({
   int relativeIndex = 0;
   final normLang = normalizeLanguage(language);
   final iso3Lang = toIso3Language(normLang);
-  final selectedForced = _forcedTitle.hasMatch(title);
+  final selectedForced = isForcedSubtitleStream(selectedStream);
 
   for (final stream in streams) {
     if (stream['Index'] == selectedIndex) break;
@@ -522,5 +580,8 @@ SeriesTrackPreference createSeriesTrackPreferenceFromStream({
     language: language,
     title: title,
     relativeIndex: relativeIndex,
+    forced: selectedForced,
+    hearingImpaired: isSdhSubtitleStream(selectedStream),
+    codec: _codecOf(selectedStream),
   );
 }

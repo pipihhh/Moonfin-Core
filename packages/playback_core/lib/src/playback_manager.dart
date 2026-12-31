@@ -171,9 +171,9 @@ class PlaybackManager implements AudioOwnable {
   static const _defaultMediaReadyTimeout = Duration(seconds: 60);
   static const _onlineStartupReadyTimeout = Duration(seconds: 15);
 
-  /// How long an item may wait on [startSelector], which can ask the server for
-  /// its versions.
-  static const _startSelectorTimeout = Duration(seconds: 5);
+  /// How long a start may wait on a server for what it can do without, like
+  /// the versions [startSelector] asks for.
+  static const startLookupTimeout = Duration(seconds: 5);
 
   PlayerBackend? _backend;
   MediaStreamResolver? _resolver;
@@ -228,6 +228,14 @@ class PlaybackManager implements AudioOwnable {
   int? Function(List<Map<String, dynamic>> audioStreams, int? explicitIndex, int? serverIndex)? audioTrackSelector;
   int? Function(List<Map<String, dynamic>> subtitleStreams, List<Map<String, dynamic>> audioStreams, int? explicitIndex)? subtitleTrackSelector;
   int? Function(String itemId, List<Map<String, dynamic>> subtitleStreams)? secondarySubtitleTrackSelector;
+
+  /// Those of the given tracks, all of one language, most like the picked one.
+  /// Asked when a pick moves to an item where no track has its title.
+  List<Map<String, dynamic>> Function(
+    List<Map<String, dynamic>> streams,
+    Map<String, dynamic> picked,
+  )?
+  similarTracks;
 
   /// What the item about to play starts with when nobody named a version for
   /// it, or null for the server's default. Asked before the stream is resolved,
@@ -3911,6 +3919,7 @@ class PlaybackManager implements AudioOwnable {
           'Audio',
           preferredIndex: _lastExplicitAudioIndex,
           preferredTitle: _lastExplicitAudioTitle,
+          similar: _similarAudio,
         );
         if (matchedIdx != null && _audioStreamIndex != matchedIdx) {
           _audioStreamIndex = matchedIdx;
@@ -4005,7 +4014,13 @@ class PlaybackManager implements AudioOwnable {
     _mediaSourceId = resolution.mediaSourceId;
     _itemKnownDuration = _resolvedItemDuration(item, resolution.mediaSourceId);
 
-    if (_audioStreamIndex != null && _audioSelectionExplicit) {
+    // A pick carried from an earlier item stays as it was made. The track that
+    // stood in for it here would lead further from it with every item.
+    final carriedAudio = movedOn && _lastExplicitAudioLanguage != null;
+    final carriedSubtitle = movedOn && _lastExplicitSubtitleEnabled != null;
+    if (_audioStreamIndex != null &&
+        _audioSelectionExplicit &&
+        !carriedAudio) {
       final audioStreams = resolution.mediaStreams.where((s) => s['Type'] == 'Audio').toList();
       final stream = audioStreams.firstWhere(
         (s) => s['Index'] == _audioStreamIndex,
@@ -4018,7 +4033,9 @@ class PlaybackManager implements AudioOwnable {
       }
     }
 
-    if (_subtitleStreamIndex != null && _subtitleSelectionExplicit) {
+    if (_subtitleStreamIndex != null &&
+        _subtitleSelectionExplicit &&
+        !carriedSubtitle) {
       if (_subtitleStreamIndex == -1) {
         _lastExplicitSubtitleEnabled = false;
         _lastExplicitSubtitleLanguage = null;
@@ -6431,6 +6448,12 @@ class PlaybackManager implements AudioOwnable {
 
   // Matching on language alone takes the first track in it, often a forced
   // one listed ahead of the full track the viewer picked.
+  List<Map<String, dynamic>> _similarAudio(
+    List<Map<String, dynamic>> streams,
+  ) =>
+      similarTracks?.call(streams, {'Title': _lastExplicitAudioTitle}) ??
+      streams;
+
   int? _matchLastExplicitSubtitle(List<Map<String, dynamic>> streams) {
     final picked = _lastExplicitSubtitleStream;
     return _matchStreamIndexByLanguage(
@@ -6440,6 +6463,9 @@ class PlaybackManager implements AudioOwnable {
       preferredIndex: picked?['Index'] as int?,
       preferredTitle: _extractTrackTitle(picked),
       preferredForced: picked == null ? null : _isForcedStream(picked),
+      similar: picked == null
+          ? null
+          : (streams) => similarTracks?.call(streams, picked) ?? streams,
     );
   }
 
@@ -6457,7 +6483,7 @@ class PlaybackManager implements AudioOwnable {
         item,
         previousItem: previous?.item,
         previousStream: previous?.stream,
-      ).timeout(_startSelectorTimeout);
+      ).timeout(startLookupTimeout);
     } catch (e) {
       _diagnosticLogger?.call(
         "Choosing the version failed, playing the server's default: $e",
@@ -6525,6 +6551,7 @@ class PlaybackManager implements AudioOwnable {
         'Audio',
         preferredIndex: _lastExplicitAudioIndex,
         preferredTitle: _lastExplicitAudioTitle,
+        similar: _similarAudio,
       );
     } else {
       _audioStreamIndex = null;
@@ -6708,6 +6735,8 @@ int? _matchStreamIndexByLanguage(
   int? preferredIndex,
   String? preferredTitle,
   bool? preferredForced,
+  List<Map<String, dynamic>> Function(List<Map<String, dynamic>> streams)?
+  similar,
 }) {
   var candidates = streams.where((s) => s['Type'] == type).toList();
   // A forced track only covers the foreign lines, so it can't stand in for a
@@ -6732,7 +6761,10 @@ int? _matchStreamIndexByLanguage(
               _extractTrackTitle(s)?.trim().toLowerCase() == normTitle,
         )
         .toList();
-    if (named.isNotEmpty) candidates = named;
+    candidates = named.isNotEmpty
+        ? named
+        : candidates.where((s) => _languagesMatch(s, lang)).toList();
+    if (named.isEmpty && similar != null) candidates = similar(candidates);
   }
   // Tier 2: exact index that also language-matches.
   if (preferredIndex != null) {

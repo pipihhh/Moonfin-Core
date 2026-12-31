@@ -5,10 +5,18 @@ class SeriesTrackPreference {
   final String title;
   final int relativeIndex;
 
+  /// Told by the title alone when the track was saved without them.
+  final bool forced;
+  final bool hearingImpaired;
+  final String codec;
+
   const SeriesTrackPreference({
     required this.language,
     this.title = '',
     this.relativeIndex = 0,
+    this.forced = false,
+    this.hearingImpaired = false,
+    this.codec = '',
   });
 
   static const empty = SeriesTrackPreference(language: '');
@@ -25,6 +33,9 @@ class SeriesTrackPreference {
         'language': language,
         'title': title,
         'relativeIndex': relativeIndex,
+        if (forced) 'forced': true,
+        if (hearingImpaired) 'hearingImpaired': true,
+        if (codec.isNotEmpty) 'codec': codec,
       };
 
   factory SeriesTrackPreference.fromJson(Map<String, dynamic> json) {
@@ -32,6 +43,9 @@ class SeriesTrackPreference {
       language: json['language'] as String? ?? '',
       title: json['title'] as String? ?? '',
       relativeIndex: json['relativeIndex'] as int? ?? 0,
+      forced: json['forced'] as bool? ?? false,
+      hearingImpaired: json['hearingImpaired'] as bool? ?? false,
+      codec: json['codec'] as String? ?? '',
     );
   }
 
