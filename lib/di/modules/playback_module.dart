@@ -59,6 +59,7 @@ import '../../util/subtitle_track_logic.dart';
 import '../../util/playback_track_selection.dart';
 import '../../util/secondary_subtitle_track_selection.dart';
 import '../../data/utils/version_sources.dart';
+import '../../ui/screens/detail/episode_queue.dart';
 import '../../util/media_source_summary.dart';
 import '../../util/track_memory.dart';
 import '../../util/version_match.dart';
@@ -578,14 +579,13 @@ Future<List<dynamic>> nextSeasonItemsProvider(
     final alone = episodeQueue.where(playsWithoutItsSeason).firstOrNull;
     final at = alone == null
         ? -1
-        : currentSeasonEpisodes.indexWhere((e) => e.id == alone.id);
-    final queued = {for (final item in episodeQueue) item.id};
+        : episodeIndexIn(currentSeasonEpisodes, alone);
     return at < 0
         ? const <dynamic>[]
         : currentSeasonEpisodes
               .skip(at + 1)
               .where(isEligibleNextEpisodeCandidate)
-              .where((e) => !queued.contains(e.id))
+              .where((e) => episodeIndexIn(episodeQueue, e) < 0)
               .toList();
   }
 

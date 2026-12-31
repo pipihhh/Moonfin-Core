@@ -4389,6 +4389,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     }
     addCandidate(target.seasonId);
 
+    var refused = false;
     for (final seasonId in candidates) {
       try {
         final seasonEpisodes = await _episodesForQueue(
@@ -4403,8 +4404,11 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         if (playable.isNotEmpty) return playable;
       } on _LateList {
         rethrow;
-      } catch (_) {}
+      } catch (_) {
+        refused = true;
+      }
     }
+    if (refused) throw _LateList(Future.value(const []));
     return const <AggregatedItem>[];
   }
 
@@ -4841,17 +4845,15 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
 
             // The show's list already has the season, whether it came now or
             // with the page.
-            final held = [allEpisodes, viewModel.seriesEpisodes]
-                .where((list) => episodeIndexIn(list, targetEpisode) >= 0)
-                .map((list) => seasonOutOf(list, targetEpisode))
-                .nonNulls
-                .firstOrNull;
+            final inHand =
+                [allEpisodes, viewModel.seriesEpisodes]
+                    .where((list) => episodeIndexIn(list, targetEpisode) >= 0)
+                    .firstOrNull ??
+                const <AggregatedItem>[];
+            final held = seasonOutOf(inHand, targetEpisode);
             var playableSeasonEpisodes = <AggregatedItem>[];
-            if (held != null && (held.length > 1 || lateSeason == null)) {
-              lateSeason = null;
-              playableSeasonEpisodes = held
-                  .where(isEligibleNextEpisodeCandidate)
-                  .toList();
+            if (held != null && lateSeason == null) {
+              playableSeasonEpisodes = held;
             } else if (lateSeason == null) {
               try {
                 playableSeasonEpisodes = await _seasonQueueContaining(
@@ -4863,6 +4865,20 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                 lateSeason = e.list;
               }
             }
+            // Without its specials the season still beats playing alone.
+            if (lateSeason != null) {
+              final number = targetEpisode.parentIndexNumber;
+              final own = inHand
+                  .where((e) => number != null && e.parentIndexNumber == number)
+                  .toList();
+              if (own.length > 1) {
+                playableSeasonEpisodes = own;
+                lateSeason = null;
+              }
+            }
+            playableSeasonEpisodes = playableSeasonEpisodes
+                .where(isEligibleNextEpisodeCandidate)
+                .toList();
             final (queue: queueEpisodes, index: idx) = queueStartingAt(
               playableSeasonEpisodes,
               targetEpisode,

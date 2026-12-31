@@ -262,6 +262,9 @@ class _ItemsApi extends Mock implements ItemsApi, SeriesTrackPreferencesApi {
   /// The fields of every list of episodes asked for.
   final lists = <String?>[];
 
+  /// Whether the server turns down every list of episodes.
+  bool refusesLists = false;
+
   /// Holds back every list of episodes while it isn't completed.
   Completer<void>? listHeld;
 
@@ -360,6 +363,7 @@ class _ItemsApi extends Mock implements ItemsApi, SeriesTrackPreferencesApi {
     String? fields,
   }) async {
     lists.add(fields);
+    if (refusesLists) throw StateError('429');
     await listHeld?.future;
     return {
       'Items': [
@@ -1465,6 +1469,57 @@ void main() {
       await settle(tester);
       expect(resolver.asked.last.$1, 'large3');
       expect(queued(), ['large2', 'large3', 'large4']);
+      await closeApp(tester);
+    });
+
+    testWidgets("a refused season is asked for again at the end", (
+      tester,
+    ) async {
+      api.nextUp = [episode('large', 2)];
+      startApp();
+      manager.setNextSeasonItemsProvider(nextSeasonItemsProvider);
+      // Part watched, so Next Up says what plays.
+      api.items['show'] = {
+        ..._show(),
+        'UserData': {
+          'Played': false,
+          'UnplayedItemCount': 3,
+          'PlayedPercentage': 50.0,
+        },
+      };
+      await open(tester, ['show']);
+      api.refusesLists = true;
+      await key(tester, LogicalKeyboardKey.select);
+      expect(queued(), ['large2']);
+      api.refusesLists = false;
+      manager.clock = () => DateTime.now().add(const Duration(minutes: 45));
+      manager.state.setPosition(backend.duration);
+      backend.completed.add(true);
+      await settle(tester);
+      expect(resolver.asked.last.$1, 'large3');
+      await closeApp(tester);
+    });
+
+    testWidgets("specials shown in the season stay when the show's page plays", (
+      tester,
+    ) async {
+      final special = {
+        ...episode('large', 9),
+        'Id': 'special',
+        'ParentIndexNumber': 0,
+        'SeasonId': 's0',
+      };
+      final season = api.seasons['s6-large']!;
+      api.items['special'] = special;
+      api.seasons = {
+        's6-large': [...season.take(2), special, ...season.skip(2)],
+        's0': [special],
+      };
+      startApp();
+      await open(tester, ['show']);
+      await key(tester, LogicalKeyboardKey.select);
+      expect(resolver.asked.single.$1, 'large1');
+      expect(queued(), ['large1', 'large2', 'special', 'large3', 'large4']);
       await closeApp(tester);
     });
 

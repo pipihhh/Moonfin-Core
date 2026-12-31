@@ -3144,20 +3144,25 @@ class PlaybackManager implements AudioOwnable {
     }
     if (completedIndex != queueSnapshot.length - 1) return false;
 
-    List<dynamic> nextSeasonItems;
+    final replacements = _replacementRequests;
+    var nextSeasonItems = const <dynamic>[];
     try {
       nextSeasonItems = await provider(
         completedItem,
         queueSnapshot,
         completedIndex,
       );
-    } catch (_) {
-      return false;
+    } catch (_) {}
+
+    // Something else was started while this waited.
+    if (_replacementRequests != replacements ||
+        queueService.currentItem != completedItem) {
+      return true;
     }
-
-    if (nextSeasonItems.isEmpty) return false;
-
-    queueService.addItems(nextSeasonItems);
+    // The queue can have got what follows from elsewhere by now.
+    if (queueService.items.length == queueSnapshot.length) {
+      queueService.addItems(nextSeasonItems);
+    }
     if (!queueService.next()) return false;
     await _playCurrentItem();
     return true;

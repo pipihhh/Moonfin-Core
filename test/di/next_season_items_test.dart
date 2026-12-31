@@ -4,6 +4,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:moonfin/data/models/aggregated_item.dart';
 import 'package:moonfin/data/services/media_server_client_factory.dart';
 import 'package:moonfin/di/modules/playback_module.dart';
+import 'package:moonfin/util/season_queue_context.dart';
 import 'package:server_core/server_core.dart';
 
 class _Client extends Mock implements MediaServerClient {}
@@ -81,6 +82,17 @@ void main() {
       expect(
         [for (final e in next) (e as AggregatedItem).id],
         ['a-s7e1', 'a-s7e2', 'a-s7e3'],
+      );
+    });
+  }
+
+  for (final copy in ['a', 'b']) {
+    test('an episode of copy $copy that started alone goes on with the rest', () async {
+      final queue = [withoutItsSeason(_ep(6, 1, copy: copy))];
+      final next = await nextSeasonItemsProvider(queue.last, queue, 0);
+      expect(
+        [for (final e in next) (e as AggregatedItem).id],
+        ['a-s6e2', 'a-s6e3'],
       );
     });
   }

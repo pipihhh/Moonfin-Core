@@ -456,6 +456,34 @@ void main() {
     );
   });
 
+  for (final answers in [true, false]) {
+    test('a season queued while the end asks for it is queued once '
+        '(answer: $answers)', () async {
+      start();
+      final answer = Completer<List<dynamic>>();
+      var calls = 0;
+      // The start asks too, and gets nothing.
+      manager.setNextSeasonItemsProvider(
+        (_, _, _) async => calls++ == 0 ? const [] : answer.future,
+      );
+      final e1 = episode('e1');
+      await manager.playItems([e1]);
+      await endEpisode();
+      manager.queueService.surround(
+        e1,
+        before: const [],
+        after: [episode('e2'), episode('e3')],
+      );
+      answer.complete(answers ? [episode('e2'), episode('e3')] : const []);
+      await pumpEventQueue();
+      expect(
+        [for (final e in manager.queueService.items) (e as AggregatedItem).id],
+        ['e1', 'e2', 'e3'],
+      );
+      expect(asks().last.$1, 'e2');
+    });
+  }
+
   test('a fresh start of the same show keeps its version', () async {
     start();
     await playB([episode('e1')]);

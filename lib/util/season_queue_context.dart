@@ -31,20 +31,14 @@ bool playsWithoutItsSeason(AggregatedItem item) =>
     item.rawData[_withoutSeason] == true;
 
 /// The season of [target] out of [episodes], its show's list, or null when only
-/// the server can tell it: a special can be shown in any season.
+/// the server can tell it: a show's specials can be shown in any season.
 List<AggregatedItem>? seasonOutOf(
   List<AggregatedItem> episodes,
   AggregatedItem target,
 ) {
   final number = target.parentIndexNumber;
   if (number == null || number == 0) return null;
-  final shownInIt = episodes.any(
-    (e) =>
-        isSpecialEpisode(e) &&
-        (e.rawData['AirsBeforeSeasonNumber'] == number ||
-            e.rawData['AirsAfterSeasonNumber'] == number),
-  );
-  if (shownInIt) return null;
+  if (episodes.any(isSpecialEpisode)) return null;
   final season = episodes.where((e) => e.parentIndexNumber == number).toList();
   return season.isEmpty ? null : season;
 }
