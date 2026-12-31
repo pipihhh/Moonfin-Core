@@ -154,9 +154,7 @@ void wireVersionSelector(
     if (!_isEpisodeQueueItem(previous) || !_isEpisodeQueueItem(item)) {
       return null;
     }
-    if (item.serverId != previous.serverId || !_sameShow(previous, item)) {
-      return null;
-    }
+    if (!isSameShow(previous, item)) return null;
     final client = clientFor(item.serverId);
     // Silo plans the version along with the rest of the stream.
     if (client == null || client.serverType == ServerType.silo) return null;
@@ -274,13 +272,6 @@ bool _hasUnsupportedDolbyVisionProfile(StreamResolutionResult resolution) {
 bool _isEpisodeQueueItem(AggregatedItem item) {
   final type = item.type?.trim().toLowerCase();
   return type == 'episode';
-}
-
-/// The versions of a show can sit in libraries of their own, and then one
-/// episode carries another series id than the next, under the same name.
-bool _sameShow(AggregatedItem a, AggregatedItem b) {
-  bool same(String? x, String? y) => x != null && x.isNotEmpty && x == y;
-  return same(a.seriesId, b.seriesId) || same(a.seriesName, b.seriesName);
 }
 
 MediaServerClient? _resolveClientForServerId(String serverId) {
@@ -581,7 +572,14 @@ void registerPlaybackModule() {
 
   // The streams of one kind belonging to whatever is playing, or null when
   // that isn't an episode and so has no series to remember a choice for.
-  ({String seriesId, List<Map<String, dynamic>> streams})? seriesStreams(
+  // [seriesIds] are those of every copy of the show in the queue, so the choice
+  // is found whichever copy plays next.
+  ({
+    String seriesId,
+    Set<String> seriesIds,
+    List<Map<String, dynamic>> streams,
+  })?
+  seriesStreams(
     String kind,
   ) {
     final item = manager.queueService.currentItem;
@@ -595,6 +593,13 @@ void registerPlaybackModule() {
         const [];
     return (
       seriesId: seriesId,
+      seriesIds: {
+        seriesId,
+        for (final queued
+            in manager.queueService.items.whereType<AggregatedItem>())
+          if (isSameShow(queued, item) && (queued.seriesId ?? '').isNotEmpty)
+            queued.seriesId!,
+      },
       streams: raw
           .whereType<Map>()
           .map((e) => e.cast<String, dynamic>())
@@ -651,7 +656,9 @@ void registerPlaybackModule() {
     // A track the item doesn't list, an external one added mid playback say,
     // leaves nothing to recognise it by later, so the last choice stays.
     if (pref.isEmpty) return;
-    _getIt<UserPreferences>().setSeriesSubtitlePreference(series.seriesId, pref);
+    for (final id in series.seriesIds) {
+      _getIt<UserPreferences>().setSeriesSubtitlePreference(id, pref);
+    }
     _rememberSeriesTrackOnServer(
       manager.queueService.currentItem,
       series.seriesId,
@@ -667,7 +674,9 @@ void registerPlaybackModule() {
       selectedIndex: index,
     );
     if (pref.isEmpty) return;
-    _getIt<UserPreferences>().setSeriesAudioPreference(series.seriesId, pref);
+    for (final id in series.seriesIds) {
+      _getIt<UserPreferences>().setSeriesAudioPreference(id, pref);
+    }
     _rememberSeriesTrackOnServer(
       manager.queueService.currentItem,
       series.seriesId,
