@@ -60,6 +60,27 @@ class QueueService {
     _queueChangedController.add(null);
   }
 
+  /// Puts [before] ahead of [item] and [after] at the end, without moving off
+  /// the current item. Does nothing once [item] has left the queue.
+  void surround(dynamic item, {required List before, required List after}) {
+    void fill(List<dynamic> list) {
+      final at = list.indexOf(item);
+      if (at >= 0) list.insertAll(at, before);
+      list.addAll(after);
+    }
+
+    final at = _items.indexOf(item);
+    if (at < 0) return;
+    fill(_originalOrder);
+    if (_shuffled) {
+      _items.addAll([...before, ...after]..shuffle(Random()));
+    } else {
+      fill(_items);
+      if (at <= _currentIndex) _currentIndex += before.length;
+    }
+    _queueChangedController.add(null);
+  }
+
   void insertNext(dynamic item) {
     final insertAt = _currentIndex + 1;
     _items.insert(insertAt.clamp(0, _items.length), item);

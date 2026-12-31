@@ -133,7 +133,9 @@ void wireTrackSelectors(PlaybackManager manager, UserPreferences prefs) {
   manager.similarTracks = (streams, picked) => mostSimilarTracks(
     streams,
     title: (picked['Title'] ?? picked['DisplayTitle']) as String? ?? '',
+    language: picked['Language'] as String? ?? '',
     hearingImpaired: isSdhSubtitleStream(picked),
+    commentary: isCommentaryTrack(picked),
     codec: picked['Codec'] as String? ?? '',
   );
 
@@ -279,6 +281,7 @@ void wireTrackMemory(
               PlaybackManager.startLookupTimeout -
               const Duration(milliseconds: 500) -
               time.elapsed,
+          isOver: () => !identical(manager.queueService.currentItem, item),
         );
         return (version: version, audio: null, subtitle: null);
       }
@@ -571,7 +574,19 @@ Future<List<dynamic>> nextSeasonItemsProvider(
   }
 
   if (!isSeasonFinale(completedItem, currentSeasonEpisodes)) {
-    return const <dynamic>[];
+    // One that started alone, its season's list being late, goes on here.
+    final alone = episodeQueue.where(playsWithoutItsSeason).firstOrNull;
+    final at = alone == null
+        ? -1
+        : currentSeasonEpisodes.indexWhere((e) => e.id == alone.id);
+    final queued = {for (final item in episodeQueue) item.id};
+    return at < 0
+        ? const <dynamic>[]
+        : currentSeasonEpisodes
+              .skip(at + 1)
+              .where(isEligibleNextEpisodeCandidate)
+              .where((e) => !queued.contains(e.id))
+              .toList();
   }
 
   String? nextSeasonId;

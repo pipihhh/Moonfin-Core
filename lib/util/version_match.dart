@@ -4,27 +4,15 @@ import '../data/models/aggregated_item.dart';
 import '../data/utils/video_range_label.dart';
 import 'media_source_summary.dart';
 
-/// The one of [versions] of [to] most like [playing], a version of [from], or
-/// null to leave the choice to the server.
+/// Those of the [versions] of [to] most like [playing], a version of [from].
+/// Empty leaves the choice to the server.
 ///
 /// The same name counts most, once what names the episode is taken out of it.
-/// Without one, a version has to share the resolution and HDR kind. The codec,
-/// the most words in common and then the closest bitrate settle what is left. All of these are read out
-/// of the names while a version is unprobed and lists no streams.
-Map<String, dynamic>? matchVersion({
-  required AggregatedItem from,
-  required Map<String, dynamic> playing,
-  required AggregatedItem to,
-  required List<Map<String, dynamic>> versions,
-}) => levelVersions(
-  from: from,
-  playing: playing,
-  to: to,
-  versions: versions,
-).firstOrNull;
-
-/// The [versions] [matchVersion] can only tell apart by their bitrate, the
-/// closest first. Empty when nothing is alike.
+/// Without one, a version has to share the resolution and HDR kind. The codec
+/// and then the most words in common narrow down what is left. All of these are
+/// read out of the names while a version is unprobed and lists no streams.
+///
+/// Several can be level by then. The one with the closest bitrate leads.
 List<Map<String, dynamic>> levelVersions({
   required AggregatedItem from,
   required Map<String, dynamic> playing,

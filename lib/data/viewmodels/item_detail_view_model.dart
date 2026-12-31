@@ -1858,6 +1858,7 @@ class ItemDetailViewModel extends ChangeNotifier {
         return mediaSourceStreams(_probedVersions[id] ?? const {});
       },
       limit: PlaybackManager.startLookupTimeout,
+      isOver: () => _isDisposed || !_settlingVersion,
     );
     _loadingVersions.remove(shown);
     if (_isDisposed) return;

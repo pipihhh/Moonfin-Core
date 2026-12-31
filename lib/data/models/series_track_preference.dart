@@ -8,6 +8,9 @@ class SeriesTrackPreference {
   /// Told by the title alone when the track was saved without them.
   final bool forced;
   final bool hearingImpaired;
+
+  /// Someone talking over the film: a commentary or an audio description.
+  final bool commentary;
   final String codec;
 
   const SeriesTrackPreference({
@@ -16,6 +19,7 @@ class SeriesTrackPreference {
     this.relativeIndex = 0,
     this.forced = false,
     this.hearingImpaired = false,
+    this.commentary = false,
     this.codec = '',
   });
 
@@ -35,6 +39,7 @@ class SeriesTrackPreference {
         'relativeIndex': relativeIndex,
         if (forced) 'forced': true,
         if (hearingImpaired) 'hearingImpaired': true,
+        if (commentary) 'commentary': true,
         if (codec.isNotEmpty) 'codec': codec,
       };
 
@@ -45,6 +50,7 @@ class SeriesTrackPreference {
       relativeIndex: json['relativeIndex'] as int? ?? 0,
       forced: json['forced'] as bool? ?? false,
       hearingImpaired: json['hearingImpaired'] as bool? ?? false,
+      commentary: json['commentary'] as bool? ?? false,
       codec: json['codec'] as String? ?? '',
     );
   }

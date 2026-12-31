@@ -1573,7 +1573,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   void _openSubtitleSelector(BuildContext context, AggregatedItem item) {
     final selectedSource = selectedMediaSourceForItem(
       item,
-      widget.selectedMediaSourceId,
+      _shownVersionId,
     );
     final selectorStreams = _streamsForTrackSelectors(item, selectedSource);
     final subtitleStreams = selectorStreams
@@ -1885,7 +1885,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     }
     final selectedSource = selectedMediaSourceForItem(
       item,
-      widget.selectedMediaSourceId,
+      _shownVersionId,
     );
     final mediaStreams = versionStreams(item, selectedSource);
     final subtitleStreams = mediaStreams
@@ -2051,7 +2051,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
           label: l10n.version,
           icon: Icons.video_file,
           onPressed: () => _showVersionSelector(context, item.mediaSources),
-          isActive: widget.selectedMediaSourceId != null,
+          isActive: _shownVersionId != null,
           activeColor: AppColorScheme.accent,
         ),
       // Copies on one server alone, such as two libraries' editions, have
@@ -2172,7 +2172,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         DetailButton.download: _DownloadButton(
           // Led by the picked version so the size estimate and the download
           // follow it.
-          item: withPreferredMediaSource(item, widget.selectedMediaSourceId),
+          item: withPreferredMediaSource(item, _shownVersionId),
           resolveAudioStreamIndex: () => _effectiveAudioStreamIndex(
             _mediaStreamsForCurrentSelection(item),
           ),
@@ -3495,7 +3495,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     final manager = GetIt.instance<PlaybackManager>();
     if (manager.queueService.currentItem?.id != item.id) return null;
     final playing = manager.currentResolution?.mediaSourceId;
-    final shown = selectedMediaSourceForItem(item, widget.selectedMediaSourceId);
+    final shown = selectedMediaSourceForItem(item, _shownVersionId);
     return item.mediaSources.length < 2 ||
             playing == null ||
             playing == shown?['Id']
@@ -3508,6 +3508,11 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   int? _activePlaybackSubtitleIndex() =>
       _playerOfShownVersion()?.subtitleStreamIndex;
 
+  /// The version the page is on. The view model has it before the page has
+  /// passed it down here again.
+  String? get _shownVersionId =>
+      viewModel.shownVersionId ?? widget.selectedMediaSourceId;
+
   /// Whether [item] is the page's own, which the version and tracks picked
   /// here are for.
   bool _onPage(AggregatedItem item) => item.id == viewModel.item?.id;
@@ -3515,7 +3520,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   /// The version of [item] a Play starts on: the one shown here for the page's
   /// own, or the one the player takes from what is remembered for another.
   String? _versionFor(AggregatedItem item) => _onPage(item)
-      ? widget.selectedMediaSourceId
+      ? _shownVersionId
       : savedTracksOf(
           GetIt.instance<UserPreferences>(),
           item,
@@ -3624,7 +3629,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     return shouldForceTranscodeForDolbyVisionQueue(
       context,
       queue,
-      mediaSourceId: mediaSourceId ?? widget.selectedMediaSourceId,
+      mediaSourceId: mediaSourceId ?? _shownVersionId,
     );
   }
 
@@ -3981,8 +3986,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   /// asked for when it plays.
   static const _queueFields = 'Overview,RunTimeTicks,UserData';
 
-  /// The episodes of [seriesId], or of one season, for a queue. Throws when the
-  /// server takes too long, unless the episode to play [needsList], since a
+  /// The episodes of [seriesId], or of one season, for a queue. Throws a
+  /// [_LateList] when the server takes too long, unless the episode to play [needsList], since a
   /// known one can go without the rest.
   Future<List<AggregatedItem>> _episodesForQueue(
     AggregatedItem item,
@@ -3990,15 +3995,49 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     String? seasonId,
     bool needsList = false,
   }) async {
-    final request = _clientForItem(item).itemsApi.getEpisodes(
-      seriesId,
-      seasonId: seasonId,
-      fields: _queueFields,
+    final list = _clientForItem(item).itemsApi
+        .getEpisodes(seriesId, seasonId: seasonId, fields: _queueFields)
+        .then((data) => _mapRawItemsForServer(data['Items'], item.serverId));
+    if (needsList) return list;
+    return list.timeout(
+      PlaybackManager.startLookupTimeout,
+      onTimeout: () => throw _LateList(list),
     );
-    final data = await (needsList
-        ? request
-        : request.timeout(PlaybackManager.startLookupTimeout));
-    return _mapRawItemsForServer(data['Items'], item.serverId);
+  }
+
+  /// Puts the rest of the season around [playing], which started alone, once
+  /// its [list] comes. Nothing when the viewer has started something else.
+  Future<void> _queueLateSeason(
+    PlaybackManager manager,
+    AggregatedItem playing,
+    Future<List<AggregatedItem>> list,
+  ) async {
+    final List<AggregatedItem> episodes;
+    try {
+      episodes = await list;
+    } catch (_) {
+      return;
+    }
+    final seasons = {
+      for (final e in episodes)
+        if (!isSpecialEpisode(e)) e.parentIndexNumber,
+    };
+    final season = seasons.length > 1
+        ? episodes
+              .where((e) => e.parentIndexNumber == playing.parentIndexNumber)
+              .toList()
+        : episodes;
+    final at = episodeIndexIn(season, playing);
+    final queued = manager.queueService.items;
+    if (at < 0 || !queued.any((e) => identical(e, playing))) return;
+    bool isMissing(AggregatedItem e) =>
+        isEligibleNextEpisodeCandidate(e) &&
+        !queued.any((q) => q is AggregatedItem && q.id == e.id);
+    manager.queueService.surround(
+      playing,
+      before: season.take(at).where(isMissing).toList(),
+      after: season.skip(at + 1).where(isMissing).toList(),
+    );
   }
 
   Future<AggregatedItem> _ensureHydrated(AggregatedItem target) async {
@@ -4362,8 +4401,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
             .where(isEligibleNextEpisodeCandidate)
             .toList();
         if (playable.isNotEmpty) return playable;
-      } on TimeoutException {
-        break;
+      } on _LateList {
+        rethrow;
       } catch (_) {}
     }
     return const <AggregatedItem>[];
@@ -4469,7 +4508,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     }
     final source = selectedMediaSourceForItem(
       item,
-      widget.selectedMediaSourceId,
+      _shownVersionId,
     );
     final sourceId = source?['Id']?.toString();
     if (source == null ||
@@ -4704,6 +4743,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       context,
       manager,
       () async {
+        // Set when the list of what follows didn't come in time.
+        Future<List<AggregatedItem>>? lateSeason;
         switch (item.type) {
           case 'Series':
             final ws = watchStateOf(item);
@@ -4721,7 +4762,6 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                     !isSpecialEpisode(shownNextUp)
                 ? shownNextUp
                 : null;
-            var listCame = true;
             var allEpisodes = <AggregatedItem>[];
             if (knownNextUp == null) {
               // What the page knows says which episode to play, alone.
@@ -4734,9 +4774,9 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                   item.id,
                   needsList: known.isEmpty,
                 );
-              } catch (_) {
+              } catch (e) {
                 if (known.isEmpty) rethrow;
-                listCame = false;
+                lateSeason = e is _LateList ? e.list : Future.value(const []);
                 allEpisodes = known;
               }
               allEpisodes = allEpisodes
@@ -4799,19 +4839,40 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                   allEpisodes.first;
             }
 
-            final playableSeasonEpisodes = listCame
-                ? await _seasonQueueContaining(
-                    seriesId: item.id,
-                    target: targetEpisode,
-                    airedEpisodes: allEpisodes,
-                  )
-                : const <AggregatedItem>[];
+            // The show's list already has the season, whether it came now or
+            // with the page.
+            final held = [allEpisodes, viewModel.seriesEpisodes]
+                .where((list) => episodeIndexIn(list, targetEpisode) >= 0)
+                .map((list) => seasonOutOf(list, targetEpisode))
+                .nonNulls
+                .firstOrNull;
+            var playableSeasonEpisodes = <AggregatedItem>[];
+            if (held != null && (held.length > 1 || lateSeason == null)) {
+              lateSeason = null;
+              playableSeasonEpisodes = held
+                  .where(isEligibleNextEpisodeCandidate)
+                  .toList();
+            } else if (lateSeason == null) {
+              try {
+                playableSeasonEpisodes = await _seasonQueueContaining(
+                  seriesId: item.id,
+                  target: targetEpisode,
+                  airedEpisodes: allEpisodes,
+                );
+              } on _LateList catch (e) {
+                lateSeason = e.list;
+              }
+            }
             final (queue: queueEpisodes, index: idx) = queueStartingAt(
               playableSeasonEpisodes,
               targetEpisode,
             );
-            final (selectedEpisode, seriesQueue) =
+            var (selectedEpisode, seriesQueue) =
                 await _hydrateEpisodeQueue(queueEpisodes, idx);
+            if (lateSeason != null) {
+              selectedEpisode = withoutItsSeason(selectedEpisode);
+              seriesQueue = [selectedEpisode];
+            }
             final startPosition =
                 resume && (rewatch != null || !isFullyWatched)
                 ? (selectedEpisode.playbackPosition ?? Duration.zero)
@@ -4862,6 +4923,9 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
               subtitleStreamIndex: epSubtitleStreamIndex,
               directAllowed: directAllowed,
             );
+            if (lateSeason != null) {
+              unawaited(_queueLateSeason(manager, selectedEpisode, lateSeason));
+            }
 
           case 'Season':
             final episodes = viewModel.episodes
@@ -4952,7 +5016,9 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                       ? viewModel.effectiveSeasonId ?? item.seasonId
                       : item.seasonId ?? viewModel.effectiveSeasonId,
                 );
-              } catch (_) {}
+              } catch (e) {
+                lateSeason = e is _LateList ? e.list : Future.value(const []);
+              }
             }
             ensureLaunchStillWanted(launchSession);
 
@@ -5004,7 +5070,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                 startPosition: startPosition,
                 audioStreamIndex: onPage ? audioStreamIndex : null,
                 subtitleStreamIndex: onPage ? subtitleStreamIndex : null,
-                mediaSourceId: onPage ? widget.selectedMediaSourceId : null,
+                mediaSourceId: onPage ? _shownVersionId : null,
                 audioSelectionExplicit:
                     onPage && viewModel.selectedAudioIndex != null,
                 subtitleSelectionExplicit:
@@ -5370,22 +5436,26 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                   item,
                 ], mediaSourceId: _versionFor(item));
             final directAllowed = !dvForceTranscode && !forceTranscode;
+            final entry = lateSeason == null ? item : withoutItsSeason(item);
             await _playQueueWithPrerolls(
               manager,
               launchSession: launchSession,
-              queue: <AggregatedItem>[item],
+              queue: [entry],
               prerolls: prerolls,
-              target: item,
+              target: entry,
               startPosition: startPosition,
               audioStreamIndex: onPage ? audioStreamIndex : null,
               subtitleStreamIndex: onPage ? subtitleStreamIndex : null,
-              mediaSourceId: onPage ? widget.selectedMediaSourceId : null,
+              mediaSourceId: onPage ? _shownVersionId : null,
               audioSelectionExplicit:
                   onPage && viewModel.selectedAudioIndex != null,
               subtitleSelectionExplicit:
                   onPage && viewModel.selectedSubtitleIndex != null,
               directAllowed: directAllowed,
             );
+            if (lateSeason != null) {
+              unawaited(_queueLateSeason(manager, entry, lateSeason));
+            }
         }
       },
     );
@@ -5544,10 +5614,10 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       context,
       _castSelection(
         item,
-        mediaSourceId: widget.selectedMediaSourceId,
+        mediaSourceId: _shownVersionId,
         pinMediaSource: _isPickedVersion(
           widget.viewModel,
-          widget.selectedMediaSourceId,
+          _shownVersionId,
         ),
       ),
     );
@@ -5903,7 +5973,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       existingIndexes: existingIndexes,
       streamsOf: (refreshed) => versionStreams(
         refreshed,
-        selectedMediaSourceForItem(refreshed, widget.selectedMediaSourceId),
+        selectedMediaSourceForItem(refreshed, _shownVersionId),
       ),
       keepGoing: () => mounted,
     );
@@ -5938,7 +6008,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
           languages,
           mediaSourceId: selectedMediaSourceForItem(
             item,
-            widget.selectedMediaSourceId,
+            _shownVersionId,
           )?['Id']?.toString(),
         ),
       );
@@ -6158,8 +6228,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     BuildContext context,
     List<Map<String, dynamic>> sources,
   ) async {
-    final currentIdx = widget.selectedMediaSourceId != null
-        ? sources.indexWhere((s) => s['Id'] == widget.selectedMediaSourceId)
+    final currentIdx = _shownVersionId != null
+        ? sources.indexWhere((s) => s['Id'] == _shownVersionId)
         : 0;
     final result = await TrackSelectorDialog.show(
       context,
@@ -6212,7 +6282,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
 
     final source = selectedMediaSourceForItem(
       item,
-      widget.selectedMediaSourceId,
+      _shownVersionId,
     );
     final streams = _streamsForTrackSelectors(item, source);
     final audio = streams.where((s) => s['Type'] == 'Audio').toList();
@@ -6346,7 +6416,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       case DetailButton.audio:
         final source = selectedMediaSourceForItem(
           item,
-          widget.selectedMediaSourceId,
+          _shownVersionId,
         );
         _showAudioSelector(
           context,
@@ -6375,4 +6445,12 @@ class _AdvancedPlaybackOption {
     required this.icon,
     required this.onTap,
   });
+}
+
+/// Thrown for a list of episodes that didn't come in time, with where it will
+/// still turn up.
+class _LateList implements Exception {
+  const _LateList(this.list);
+
+  final Future<List<AggregatedItem>> list;
 }

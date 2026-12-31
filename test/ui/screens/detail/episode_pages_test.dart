@@ -1404,6 +1404,82 @@ void main() {
       await closeApp(tester);
     });
 
+    List<String> queued() => [
+      for (final item in manager.queueService.items) (item as AggregatedItem).id,
+    ];
+
+    /// Starts episode 2 from the show's page while no list comes.
+    Future<Completer<void>> startAlone(WidgetTester tester) async {
+      api.nextUp = [episode('large', 2)];
+      (api.items['show']!['UserData'] as Map)['UnplayedItemCount'] = 5;
+      // With wired rollover, as the app has it.
+      startApp();
+      manager.setNextSeasonItemsProvider(nextSeasonItemsProvider);
+      final held = api.listHeld = Completer<void>();
+      await open(tester, ['show']);
+      await key(tester, LogicalKeyboardKey.select);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(resolver.asked.map((ask) => ask.$1), ['large2']);
+      expect(queued(), ['large2']);
+      return held;
+    }
+
+    testWidgets('a season that comes late goes around the episode playing', (
+      tester,
+    ) async {
+      final held = await startAlone(tester);
+      held.complete();
+      await settle(tester);
+      expect(queued(), ['large1', 'large2', 'large3', 'large4']);
+      expect(manager.queueService.currentIndex, 1);
+      expect(resolver.asked, hasLength(1));
+      await closeApp(tester);
+    });
+
+    testWidgets('but not around something else started meanwhile', (
+      tester,
+    ) async {
+      final held = await startAlone(tester);
+      final other = AggregatedItem(
+        id: 'movie',
+        serverId: 'srv1',
+        rawData: const {'Id': 'movie', 'Type': 'Movie'},
+      );
+      await manager.playItems([other]);
+      held.complete();
+      await settle(tester);
+      expect(queued(), ['movie']);
+      await closeApp(tester);
+    });
+
+    testWidgets('one that never comes is asked for again at the end', (
+      tester,
+    ) async {
+      await startAlone(tester);
+      // The first requests stay unanswered.
+      api.listHeld = null;
+      manager.clock = () => DateTime.now().add(const Duration(minutes: 45));
+      manager.state.setPosition(backend.duration);
+      backend.completed.add(true);
+      await settle(tester);
+      expect(resolver.asked.last.$1, 'large3');
+      expect(queued(), ['large2', 'large3', 'large4']);
+      await closeApp(tester);
+    });
+
+    testWidgets("Play from the show's page asks for one list at most", (
+      tester,
+    ) async {
+      startApp();
+      await open(tester, ['show']);
+      api.lists.clear();
+      await key(tester, LogicalKeyboardKey.select);
+      expect(queued(), hasLength(4));
+      expect(api.lists, hasLength(lessThan(2)));
+      await closeApp(tester);
+    });
+
     /// Episode 3 with three versions the names can't tell apart, of which only
     /// the second has the subtitle that was picked.
     void serveLevel() {
@@ -1450,6 +1526,38 @@ void main() {
       expect(resolver.asked.single.$2, 'two');
       expect(manager.subtitleStreamIndex, 3);
       expect(playbackApi.asked, ['one', 'two']);
+      await closeApp(tester);
+    });
+
+    for (final style in [DetailScreenStyle.frost, DetailScreenStyle.stage]) {
+      testWidgets('${style.name} names the version settled on at once', (
+        tester,
+      ) async {
+        await watchSecond(tester);
+        serveLevel();
+        await prefs.set(UserPreferences.detailScreenStyle, style);
+        final held = playbackApi.held = Completer<void>();
+        await open(tester, ['large3']);
+        expect(find.textContaining('10bit-AA'), findsOneWidget);
+        held.complete();
+        // Only what the settling itself redraws.
+        await tester.pump();
+        await tester.pump();
+        expect(find.textContaining('10bit-BB'), findsOneWidget);
+        expect(find.textContaining(picked), findsOneWidget);
+        await closeApp(tester);
+      });
+    }
+
+    testWidgets('a Play ends the asking', (tester) async {
+      await watchSecond(tester);
+      serveLevel();
+      final held = playbackApi.held = Completer<void>();
+      await open(tester, ['large3']);
+      await key(tester, LogicalKeyboardKey.select);
+      held.complete();
+      await settle(tester);
+      expect(playbackApi.asked, ['one']);
       await closeApp(tester);
     });
 
@@ -1562,13 +1670,13 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pump();
       expect(resolver.asked.map((ask) => ask.$1), ['large1']);
-      final queue = [...manager.queueService.items];
-      expect(queue, hasLength(1));
+      expect(manager.queueService.items, hasLength(1));
 
       held.complete();
       await settle(tester);
       expect(resolver.asked, hasLength(1));
-      expect(manager.queueService.items, queue);
+      expect(queued(), ['large1', 'large2', 'large3', 'large4']);
+      expect(manager.queueService.currentIndex, 0);
       await closeApp(tester);
     });
 

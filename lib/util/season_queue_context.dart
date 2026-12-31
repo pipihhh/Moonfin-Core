@@ -17,6 +17,38 @@ bool isSpecialEpisode(AggregatedItem item) => item.parentIndexNumber == 0;
 bool isPrerollQueueItem(AggregatedItem item) =>
     item.rawData['__moonfinIsPreroll'] == true;
 
+const _withoutSeason = '__moonfinWithoutSeason';
+
+/// [item] as a queue entry that started without the rest of its season, whose
+/// list was late.
+AggregatedItem withoutItsSeason(AggregatedItem item) => AggregatedItem(
+  id: item.id,
+  serverId: item.serverId,
+  rawData: {...item.rawData, _withoutSeason: true},
+);
+
+bool playsWithoutItsSeason(AggregatedItem item) =>
+    item.rawData[_withoutSeason] == true;
+
+/// The season of [target] out of [episodes], its show's list, or null when only
+/// the server can tell it: a special can be shown in any season.
+List<AggregatedItem>? seasonOutOf(
+  List<AggregatedItem> episodes,
+  AggregatedItem target,
+) {
+  final number = target.parentIndexNumber;
+  if (number == null || number == 0) return null;
+  final shownInIt = episodes.any(
+    (e) =>
+        isSpecialEpisode(e) &&
+        (e.rawData['AirsBeforeSeasonNumber'] == number ||
+            e.rawData['AirsAfterSeasonNumber'] == number),
+  );
+  if (shownInIt) return null;
+  final season = episodes.where((e) => e.parentIndexNumber == number).toList();
+  return season.isEmpty ? null : season;
+}
+
 bool _isEpisode(AggregatedItem item) =>
     item.type?.trim().toLowerCase() == 'episode';
 

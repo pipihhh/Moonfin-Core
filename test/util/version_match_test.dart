@@ -48,12 +48,12 @@ String? _pick(
   AggregatedItem? from,
   AggregatedItem? to,
 }) =>
-    matchVersion(
+    levelVersions(
           from: from ?? _episode(1),
           playing: playing,
           to: to ?? _episode(2),
           versions: versions,
-        )?['Id']
+        ).firstOrNull?['Id']
         as String?;
 
 void main() {

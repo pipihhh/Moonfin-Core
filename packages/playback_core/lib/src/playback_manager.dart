@@ -301,6 +301,7 @@ class PlaybackManager implements AudioOwnable {
   String? _lastExplicitAudioLanguage;
   int? _lastExplicitAudioIndex;
   String? _lastExplicitAudioTitle;
+  Map<String, dynamic>? _lastExplicitAudioStream;
   String? _lastExplicitSubtitleLanguage;
   // The track behind _lastExplicitSubtitleLanguage, always written with it and
   // only read while that is set.
@@ -4030,6 +4031,7 @@ class PlaybackManager implements AudioOwnable {
         _lastExplicitAudioLanguage = _extractLanguage(stream);
         _lastExplicitAudioIndex = _audioStreamIndex;
         _lastExplicitAudioTitle = _extractTrackTitle(stream);
+        _lastExplicitAudioStream = stream;
       }
     }
 
@@ -5102,6 +5104,7 @@ class PlaybackManager implements AudioOwnable {
         _lastExplicitAudioLanguage = _extractLanguage(selectedStream);
         _lastExplicitAudioIndex = streamIndex;
         _lastExplicitAudioTitle = _extractTrackTitle(selectedStream);
+        _lastExplicitAudioStream = selectedStream;
       }
     }
 
@@ -6451,7 +6454,10 @@ class PlaybackManager implements AudioOwnable {
   List<Map<String, dynamic>> _similarAudio(
     List<Map<String, dynamic>> streams,
   ) =>
-      similarTracks?.call(streams, {'Title': _lastExplicitAudioTitle}) ??
+      similarTracks?.call(
+        streams,
+        _lastExplicitAudioStream ?? const <String, dynamic>{},
+      ) ??
       streams;
 
   int? _matchLastExplicitSubtitle(List<Map<String, dynamic>> streams) {
@@ -6761,10 +6767,12 @@ int? _matchStreamIndexByLanguage(
               _extractTrackTitle(s)?.trim().toLowerCase() == normTitle,
         )
         .toList();
-    candidates = named.isNotEmpty
-        ? named
-        : candidates.where((s) => _languagesMatch(s, lang)).toList();
-    if (named.isEmpty && similar != null) candidates = similar(candidates);
+    if (named.isNotEmpty) candidates = named;
+  }
+  if (similar != null) {
+    candidates = similar(
+      candidates.where((s) => _languagesMatch(s, lang)).toList(),
+    );
   }
   // Tier 2: exact index that also language-matches.
   if (preferredIndex != null) {

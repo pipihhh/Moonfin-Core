@@ -447,10 +447,6 @@ int? matchSeriesTrackIndex({
         ),
       )
       .toList();
-  if (matchingStreams.isEmpty) return null;
-
-  final exact = _titleMatch(matchingStreams, targetTitle, loose: false);
-  if (exact != null) return exact;
 
   // Position only counts tracks of the same kind as the remembered one, so a
   // forced track listed first can't stand in for the full one.
@@ -459,22 +455,31 @@ int? matchSeriesTrackIndex({
       .where((s) => isForcedSubtitleStream(s) == prefForced)
       .toList();
   final positional = sameKind.isEmpty ? matchingStreams : sameKind;
+  final kindred = _kindredTracks(
+    positional,
+    described: '$targetTitle ${pref.language}',
+    commentary: pref.commentary,
+  );
+  if (kindred.isEmpty) return null;
+
+  final exact = _titleMatch(kindred, targetTitle, loose: false);
+  if (exact != null) return exact;
 
   final position = pref.relativeIndex;
   final atPosition = position >= 0 && position < positional.length
       ? positional[position]
       : null;
   // Without a title the position says the most.
-  if (targetTitle.isEmpty) {
-    return (atPosition ?? positional.first)['Index'] as int?;
-  }
-
-  final alike = mostSimilarTracks(
-    positional,
-    title: targetTitle,
-    hearingImpaired: pref.hearingImpaired,
-    codec: pref.codec,
-  );
+  final alike = targetTitle.isEmpty
+      ? kindred
+      : mostSimilarTracks(
+          kindred,
+          title: targetTitle,
+          language: pref.language,
+          hearingImpaired: pref.hearingImpaired,
+          commentary: pref.commentary,
+          codec: pref.codec,
+        );
   return (alike.contains(atPosition)
           ? atPosition!
           : alike.first)['Index']
@@ -482,8 +487,8 @@ int? matchSeriesTrackIndex({
 }
 
 /// How like the choice [pref] the track is that answers it in [streams]: the
-/// title, forced and for the hard of hearing alike, the words of the title and
-/// the format, the first counting most. Empty when none answers it.
+/// title, forced alike, the Chinese script, for the hard of hearing alike, the
+/// words of the title and the format, the first counting most. Empty when none answers it.
 ({bool exact, List<int> parts}) trackLikeness({
   required List<Map<String, dynamic>> streams,
   required SeriesTrackPreference pref,
@@ -501,6 +506,7 @@ int? matchSeriesTrackIndex({
     parts: [
       exact ? 1 : 0,
       isForcedSubtitleStream(track) == forced ? 1 : 0,
+      _scriptLikeness(track, _scriptsIn('$wanted ${pref.language}')),
       isSdhSubtitleStream(track) == sdh ? 1 : 0,
       _titleWords(title).intersection(_titleWords(wanted)).length,
       _codecOf(track) == pref.codec ? 1 : 0,
@@ -509,32 +515,132 @@ int? matchSeriesTrackIndex({
 }
 
 /// Those of [streams], tracks of one language, most like the one described:
-/// for the hard of hearing alike, then the most words of the title, then the
-/// format. Never empty unless [streams] is.
+/// the kindred ones, then for the hard of hearing alike, then the most words of
+/// the title, then the format. Empty when every one is a commentary and the one
+/// described isn't.
 List<Map<String, dynamic>> mostSimilarTracks(
   List<Map<String, dynamic>> streams, {
   required String title,
+  String language = '',
   bool hearingImpaired = false,
+  bool commentary = false,
   String codec = '',
 }) {
-  if (streams.isEmpty) return streams;
-  List<Map<String, dynamic>> best(
-    List<Map<String, dynamic>> streams,
-    int Function(Map<String, dynamic> stream) score,
-  ) {
-    final top = streams.map(score).reduce((a, b) => a > b ? a : b);
-    return streams.where((s) => score(s) == top).toList();
-  }
-
-  final sdh = hearingImpaired || isSdhSubtitleStream({'Title': title});
-  final words = _titleWords(title);
-  var alike = best(streams, (s) => isSdhSubtitleStream(s) == sdh ? 1 : 0);
-  alike = best(
-    alike,
-    (s) => _titleWords(_normalizedStreamTitle(s)).intersection(words).length,
+  var alike = _kindredTracks(
+    streams,
+    described: '$title $language',
+    commentary: commentary,
   );
+  final sdh = hearingImpaired || isSdhSubtitleStream({'Title': title});
+  alike = _best(alike, (s) => isSdhSubtitleStream(s) == sdh ? 1 : 0);
+  // How many channels or which format says little of what an audio track is.
+  final audio = streams.any((s) => s['Type'] == 'Audio');
+  Set<String> wordsOf(String title) => {
+    for (final word in _titleWords(title))
+      if (!audio || !_audioFormatWord.hasMatch(word)) word,
+  };
+  final words = wordsOf(title);
+  alike = _best(
+    alike,
+    (s) => wordsOf(_normalizedStreamTitle(s)).intersection(words).length,
+  );
+  if (audio) {
+    final lossless = _lossless.hasMatch('$title $codec'.toLowerCase());
+    alike = _best(
+      alike,
+      (s) =>
+          _lossless.hasMatch('${_normalizedStreamTitle(s)} ${_codecOf(s)}') ==
+              lossless
+          ? 1
+          : 0,
+    );
+    alike = _best(
+      alike,
+      (s) => _titleWords(
+        _normalizedStreamTitle(s),
+      ).intersection(_titleWords(title)).length,
+    );
+  }
   if (codec.isEmpty) return alike;
-  return best(alike, (s) => _codecOf(s) == codec.toLowerCase() ? 1 : 0);
+  return _best(alike, (s) => _codecOf(s) == codec.toLowerCase() ? 1 : 0);
+}
+
+List<Map<String, dynamic>> _best(
+  List<Map<String, dynamic>> streams,
+  int Function(Map<String, dynamic> stream) score,
+) {
+  if (streams.isEmpty) return streams;
+  final top = streams.map(score).reduce((a, b) => a > b ? a : b);
+  return streams.where((s) => score(s) == top).toList();
+}
+
+final _audioFormatWord = RegExp(
+  r'^(?:\d+(?:ch)?|e?ac3|ac|aac|dd|ddp|dts|hd|ma|x|truehd|atmos|flac|l?pcm|opus)$',
+);
+final _lossless = RegExp(
+  r'true-?hd|dts[-_. ]?(?:hd[-_. ]?ma|x|:x)|flac|pcm|alac|lossless',
+);
+
+/// Those of [streams] that can stand in for the track [described] by its title
+/// and language: a commentary only for a commentary, and the other Chinese
+/// script only when there is nothing else.
+List<Map<String, dynamic>> _kindredTracks(
+  List<Map<String, dynamic>> streams, {
+  required String described,
+  required bool commentary,
+}) {
+  final talking = commentary || _commentaryTitle.hasMatch(described);
+  final scripts = _scriptsIn(described);
+  final kindred = talking
+      ? _best(streams, (s) => isCommentaryTrack(s) ? 1 : 0)
+      : streams.where((s) => !isCommentaryTrack(s)).toList();
+  return _best(kindred, (s) => _scriptLikeness(s, scripts));
+}
+
+final _commentaryTitle = RegExp(
+  r'\b(?:commentary|commentaries|director|audio\s+description|ad)\b'
+  r'|评论|評論|导评|導評|解说|解說',
+  caseSensitive: false,
+);
+
+/// Whether someone talks over the film on this audio track, or this subtitle
+/// is for one that does.
+bool isCommentaryTrack(Map<String, dynamic> stream) =>
+    stream['IsCommentary'] == true ||
+    stream['IsAudioDescription'] == true ||
+    _commentaryTitle.hasMatch(_describedBy(stream));
+
+String _describedBy(Map<String, dynamic> stream) => [
+  for (final key in const ['Title', 'DisplayTitle', 'Name', 'Language'])
+    if (stream[key] case final String said) said,
+].join(' ');
+
+enum _Script { simplified, traditional }
+
+final _scriptNames = {
+  _Script.simplified: RegExp(
+    r'简|簡|(?<![a-z\d])(?:chs|sc|gb|simplified|(?:zh[-_])?hans|zh[-_]cn)(?![a-z\d])',
+    caseSensitive: false,
+  ),
+  _Script.traditional: RegExp(
+    r'繁|(?<![a-z\d])(?:cht|tc|big5|traditional|(?:zh[-_])?hant|zh[-_](?:tw|hk))(?![a-z\d])',
+    caseSensitive: false,
+  ),
+};
+
+/// The Chinese scripts [text] names, both for a track in both.
+Set<_Script> _scriptsIn(String text) => {
+  for (final MapEntry(key: script, value: name) in _scriptNames.entries)
+    if (name.hasMatch(text)) script,
+};
+
+/// 2 for a track in one of the scripts [wanted], 1 for one that names none, 0
+/// for the other script. Without a script wanted they are all alike.
+int _scriptLikeness(Map<String, dynamic> stream, Set<_Script> wanted) {
+  if (wanted.isEmpty) return 1;
+  final scripts = _scriptsIn(_describedBy(stream));
+  if (scripts.isEmpty) return 1;
+  return scripts.intersection(wanted).isEmpty ? 0 : 2;
 }
 
 /// The words of a track's title. Chinese, Japanese and Korean put no spaces
@@ -609,6 +715,7 @@ SeriesTrackPreference createSeriesTrackPreferenceFromStream({
     relativeIndex: relativeIndex,
     forced: selectedForced,
     hearingImpaired: isSdhSubtitleStream(selectedStream),
+    commentary: isCommentaryTrack(selectedStream),
     codec: _codecOf(selectedStream),
   );
 }

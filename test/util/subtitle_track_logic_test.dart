@@ -884,6 +884,90 @@ void main() {
       expect(pick(track(9, '简体 Z', codec: 'pgs'), next), 1);
     });
 
+    test('in the Chinese script picked, before any words shared', () {
+      final traditional = track(1, '繁體中文');
+      expect(pick(track(9, '简体中文'), [traditional, track(2, '简英双语')]), 2);
+      expect(pick(track(9, '简体中文'), [traditional, track(2, '简体')]), 2);
+      expect(pick(track(9, '简体中文'), [traditional, track(2, '中文')]), 2);
+      expect(pick(track(9, '简体中文'), [traditional]), 1);
+      expect(
+        pick(track(9, 'Chinese Simplified'), [
+          track(1, 'Traditional Chinese'),
+          track(2, 'CHS&ENG'),
+        ]),
+        2,
+      );
+      expect(
+        pick(track(9, 'Chinese (CHT)'), [
+          track(1, 'Chinese GB'),
+          track(2, 'Chinese scenes'),
+          track(3, 'BIG5'),
+        ]),
+        3,
+      );
+      expect(pick(track(9, '繁體'), [track(1, '简体'), track(2, '简繁双语')]), 2);
+      // Told by the language alone.
+      expect(
+        pick(track(9, '中文', language: 'zh-Hans'), [
+          track(1, '中文', language: 'zh-Hant'),
+          track(2, '中文字幕', language: 'zh-Hans'),
+        ]),
+        2,
+      );
+    });
+
+    test('never a commentary, unless that was picked', () {
+      final talk = track(1, "English Director's Commentary", language: 'eng');
+      final plain = track(2, 'Full', language: 'eng');
+      Map<String, dynamic> picked(String title) =>
+          track(9, title, language: 'eng');
+      expect(pick(picked('English Track'), [talk, plain]), 2);
+      expect(pick(picked('English Track'), [talk]), isNull);
+      expect(pick(picked('Cast Commentary'), [plain, talk]), 1);
+      expect(
+        pick(track(9, '国语'), [track(1, '国语导评'), track(2, '普通话')]),
+        2,
+      );
+    });
+
+    test('an audio track by its language and kind before its channels', () {
+      Map<String, dynamic> sound(int index, String title, String codec) => {
+        ...track(index, title, language: 'eng', codec: codec),
+        'Type': 'Audio',
+      };
+      expect(
+        pick(sound(9, 'TrueHD 5.1', 'truehd'), [
+          sound(1, 'DD 5.1', 'ac3'),
+          sound(2, 'Commentary TrueHD 5.1', 'truehd'),
+          sound(3, 'DTS-HD MA 7.1', 'dts'),
+        ]),
+        3,
+      );
+      expect(
+        pick(sound(9, '国语 TrueHD 5.1', 'truehd'), [
+          sound(1, '粤语 DTS-HD MA 5.1', 'dts'),
+          sound(2, '国语 DD 5.1', 'ac3'),
+        ]),
+        2,
+      );
+      expect(
+        pick(sound(9, 'DD 5.1', 'ac3'), [
+          sound(1, 'AAC 2.0', 'aac'),
+          sound(2, 'AAC 5.1', 'aac'),
+        ]),
+        2,
+      );
+    });
+
+    test('the full one of two with one title', () {
+      final next = [
+        track(1, 'English', language: 'eng', forced: true),
+        track(2, 'English', language: 'eng'),
+      ];
+      expect(pick(track(9, 'English', language: 'eng'), next), 2);
+      expect(pick(track(9, 'English', language: 'eng', forced: true), next), 1);
+    });
+
     test('never one of another language', () {
       expect(
         pick(track(9, '简体'), [track(1, '简体', language: 'jpn')]),

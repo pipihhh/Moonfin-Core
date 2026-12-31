@@ -103,7 +103,7 @@ bool _hasVersions(AggregatedItem item) =>
     item.type == 'Episode' && item.mediaSources.length > 1;
 
 /// Keeps [version] of [item] as the one the show's other episodes start on.
-/// Only what [matchVersion] compares is kept, since no two episodes share an
+/// Only what [levelVersions] compares is kept, since no two episodes share an
 /// id.
 Future<void> rememberShowVersion(
   UserPreferences prefs,
@@ -183,8 +183,9 @@ List<Map<String, dynamic>> versionsLikeShows(
 /// in the languages set. The first when that tells nothing either.
 ///
 /// [ask] gets the tracks of a version that lists none, one at a time and three
-/// at most. An exact match, an [ask] that throws or [limit] running out ends
-/// the asking, and what is known by then decides.
+/// at most. An exact match, an [ask] that throws, [limit] running out or
+/// [isOver], when the answer has no use any more, ends the asking, and what is
+/// known by then decides.
 Future<Map<String, dynamic>> settleVersion(
   UserPreferences prefs,
   AggregatedItem item,
@@ -194,6 +195,7 @@ Future<Map<String, dynamic>> settleVersion(
   )
   ask,
   required Duration limit,
+  required bool Function() isOver,
 }) async {
   if (level.length < 2) return level.first;
   final wanted = _wantedTracks(prefs, item);
@@ -205,7 +207,7 @@ Future<Map<String, dynamic>> settleVersion(
   List<int>? bestParts;
   for (final version in level) {
     var streams = mediaSourceStreams(version);
-    if (streams.isEmpty && asksLeft > 0) {
+    if (streams.isEmpty && asksLeft > 0 && !isOver()) {
       asksLeft--;
       try {
         streams = await ask(version).timeout(limit - time.elapsed);
@@ -236,7 +238,7 @@ Future<Map<String, dynamic>> settleVersion(
 
 /// [parts] of a track's likeness, with one that has none behind every other.
 List<int> _padded(List<int> parts) =>
-    parts.isEmpty ? const [0, 0, 0, 0, 0, 0] : [1, ...parts];
+    parts.isEmpty ? const [0, 0, 0, 0, 0, 0, 0] : [1, ...parts];
 
 bool _isMore(List<int> parts, List<int> than) {
   for (var i = 0; i < parts.length; i++) {
