@@ -17,6 +17,7 @@ import 'package:moonfin/data/services/media_server_client_factory.dart';
 import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/data/services/row_data_source.dart';
 import 'package:moonfin/data/services/theme_music_service.dart';
+import 'package:moonfin/data/viewmodels/item_detail_view_model.dart';
 import 'package:moonfin/di/modules/playback_module.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart'
@@ -59,6 +60,12 @@ class _PlaybackApi extends Fake implements PlaybackApi {
   final asked = <String?>[];
   late final answer = Completer<void>();
 
+  /// Holds back every answer while it isn't completed.
+  Completer<void>? held;
+
+  /// The versions the server refuses to say anything about.
+  final refused = <String?>{};
+
   /// The streams of each version, for the ones that aren't all alike.
   final streams = <String?, List<Map<String, dynamic>>>{};
 
@@ -73,6 +80,8 @@ class _PlaybackApi extends Fake implements PlaybackApi {
     final id = requestBody?['MediaSourceId'] as String?;
     asked.add(id);
     await answer.future;
+    await held?.future;
+    if (refused.contains(id)) throw StateError('429');
     return {
       'MediaSources': [
         {
@@ -1392,6 +1401,152 @@ void main() {
       expect(resolver.asked.single.$1, 'large1');
       expect(manager.queueService.items, hasLength(4));
       expect(api.lists, everyElement('Overview,RunTimeTicks,UserData'));
+      await closeApp(tester);
+    });
+
+    /// Episode 3 with three versions the names can't tell apart, of which only
+    /// the second has the subtitle that was picked.
+    void serveLevel() {
+      final other = tracks([
+        ('Audio', 'eng', 'AC3 5.1'),
+        ('Subtitle', 'chi', '繁體'),
+      ]);
+      for (final id in ['mediasource_large3', 'one', 'three']) {
+        playbackApi.streams[id] = other;
+      }
+      playbackApi.streams['two'] = small;
+      final third = episode('large', 3);
+      third['MediaSources'] = [
+        for (final (id, group) in [('one', 'AA'), ('two', 'BB'), ('three', 'CC')])
+          {
+            'Id': id,
+            'Name': 'Harbor.2006.S06E03.BluRay.1080p.x265.10bit-$group',
+            'Container': 'strm',
+            'MediaStreams': const [],
+          },
+      ];
+      api.items['large3'] = third;
+      api.seasons['s6-large']![2] = third;
+      playbackApi.asked.clear();
+    }
+
+    ItemDetailViewModel page(WidgetTester tester) => tester
+        .widget<FrostDetailContent>(find.byType(FrostDetailContent).last)
+        .viewModel;
+
+    testWidgets('level versions are settled by the subtitle on the page', (
+      tester,
+    ) async {
+      await watchSecond(tester);
+      serveLevel();
+      await open(tester, ['large3']);
+      expect(page(tester).shownVersionId, 'two');
+      expect(rows(tester), contains(picked));
+      expect(playbackApi.asked, ['one', 'two']);
+      await page(tester).load();
+      await settle(tester);
+      expect(page(tester).shownVersionId, 'two');
+      await key(tester, LogicalKeyboardKey.select);
+      expect(resolver.asked.single.$2, 'two');
+      expect(manager.subtitleStreamIndex, 3);
+      expect(playbackApi.asked, ['one', 'two']);
+      await closeApp(tester);
+    });
+
+    testWidgets('and by the player alike, with the one after unaffected', (
+      tester,
+    ) async {
+      serveLevel();
+      startApp();
+      await open(tester, ['small2']);
+      await key(tester, LogicalKeyboardKey.select);
+      await manager.changeSubtitleTrack(3);
+      playbackApi.asked.clear();
+      await manager.nextInQueue();
+      expect(resolver.asked.last.$2, 'two');
+      expect(playbackApi.asked, ['one', 'two']);
+      await manager.nextInQueue();
+      expect(resolver.asked.last.$2, 'mediasource_small4');
+      expect(playbackApi.asked, ['one', 'two'], reason: 'no tie, no request');
+      await closeApp(tester);
+    });
+
+    testWidgets('a server that refuses is not asked again', (tester) async {
+      await watchSecond(tester);
+      serveLevel();
+      playbackApi.refused.add('one');
+      await open(tester, ['large3']);
+      expect(page(tester).shownVersionId, 'one');
+      expect(playbackApi.asked, ['one']);
+      await closeApp(tester);
+
+      startApp();
+      playbackApi.asked.clear();
+      await manager.playItems([
+        AggregatedItem(
+          id: 'large3',
+          serverId: 'srv1',
+          rawData: {...api.items['large3']!},
+        ),
+      ]);
+      expect(resolver.asked.single.$2, 'one');
+      expect(playbackApi.asked, ['one']);
+      await closeApp(tester);
+    });
+
+    for (final pick in [true, false]) {
+      testWidgets('a ${pick ? 'pick' : 'Play'} during it keeps its version', (
+        tester,
+      ) async {
+        await watchSecond(tester);
+        serveLevel();
+        final held = playbackApi.held = Completer<void>();
+        await open(tester, ['large3']);
+        expect(rows(tester), contains('Loading…'));
+        final shown = page(tester);
+        if (pick) {
+          shown.pickVersion('three');
+        } else {
+          await key(tester, LogicalKeyboardKey.select);
+          expect(resolver.asked.single.$2, 'one');
+        }
+        held.complete();
+        await settle(tester);
+        expect(shown.shownVersionId, pick ? 'three' : 'one');
+        await closeApp(tester);
+      });
+    }
+
+    testWidgets("Home's direct play waits for the version", (tester) async {
+      await watchSecond(tester);
+      serveLevel();
+      final held = playbackApi.held = Completer<void>();
+      await open(tester, []);
+      unawaited(
+        router.push(
+          Destinations.item('large3', serverId: 'srv1', autoPlay: true),
+        ),
+      );
+      await settle(tester);
+      expect(resolver.asked, isEmpty);
+      held.complete();
+      await settle(tester);
+      expect(resolver.asked.single.$2, 'two');
+      await closeApp(tester);
+    });
+
+    testWidgets('with no episode known Play waits for the list', (tester) async {
+      startApp();
+      await open(tester, ['show']);
+      final held = api.listHeld = Completer<void>();
+      await key(tester, LogicalKeyboardKey.select);
+      await tester.pump(const Duration(seconds: 8));
+      await settle(tester);
+      expect(resolver.asked, isEmpty);
+      held.complete();
+      await settle(tester);
+      expect(resolver.asked.single.$1, 'large1');
+      expect(manager.queueService.items, hasLength(4));
       await closeApp(tester);
     });
 

@@ -481,6 +481,33 @@ int? matchSeriesTrackIndex({
       as int?;
 }
 
+/// How like the choice [pref] the track is that answers it in [streams]: the
+/// title, forced and for the hard of hearing alike, the words of the title and
+/// the format, the first counting most. Empty when none answers it.
+({bool exact, List<int> parts}) trackLikeness({
+  required List<Map<String, dynamic>> streams,
+  required SeriesTrackPreference pref,
+}) {
+  final index = matchSeriesTrackIndex(streams: streams, pref: pref);
+  final track = streams.where((s) => s['Index'] == index).firstOrNull;
+  if (index == null || track == null) return (exact: false, parts: const []);
+  final wanted = _normalizedTitle(pref.title);
+  final title = _normalizedStreamTitle(track);
+  final exact = wanted.isEmpty || wanted == title;
+  final forced = pref.forced || _forcedTitle.hasMatch(wanted);
+  final sdh = pref.hearingImpaired || isSdhSubtitleStream({'Title': wanted});
+  return (
+    exact: exact,
+    parts: [
+      exact ? 1 : 0,
+      isForcedSubtitleStream(track) == forced ? 1 : 0,
+      isSdhSubtitleStream(track) == sdh ? 1 : 0,
+      _titleWords(title).intersection(_titleWords(wanted)).length,
+      _codecOf(track) == pref.codec ? 1 : 0,
+    ],
+  );
+}
+
 /// Those of [streams], tracks of one language, most like the one described:
 /// for the hard of hearing alike, then the most words of the title, then the
 /// format. Never empty unless [streams] is.

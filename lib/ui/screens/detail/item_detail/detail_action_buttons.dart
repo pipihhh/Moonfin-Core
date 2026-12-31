@@ -1517,7 +1517,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     if (!widget.autoPlay || _autoPlayTriggered) return;
 
     final item = widget.viewModel.item;
-    if (item == null) return;
+    // Nobody saw a version to play yet, so it waits for the right one.
+    if (item == null || widget.viewModel.settlingVersion) return;
 
     _autoPlayTriggered = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3981,15 +3982,22 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   static const _queueFields = 'Overview,RunTimeTicks,UserData';
 
   /// The episodes of [seriesId], or of one season, for a queue. Throws when the
-  /// server takes too long, since the episode to play can go without the rest.
+  /// server takes too long, unless the episode to play [needsList], since a
+  /// known one can go without the rest.
   Future<List<AggregatedItem>> _episodesForQueue(
     AggregatedItem item,
     String seriesId, {
     String? seasonId,
+    bool needsList = false,
   }) async {
-    final data = await _clientForItem(item).itemsApi
-        .getEpisodes(seriesId, seasonId: seasonId, fields: _queueFields)
-        .timeout(PlaybackManager.startLookupTimeout);
+    final request = _clientForItem(item).itemsApi.getEpisodes(
+      seriesId,
+      seasonId: seasonId,
+      fields: _queueFields,
+    );
+    final data = await (needsList
+        ? request
+        : request.timeout(PlaybackManager.startLookupTimeout));
     return _mapRawItemsForServer(data['Items'], item.serverId);
   }
 
@@ -4593,6 +4601,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   }) async {
     final manager = GetIt.instance<PlaybackManager>();
     final onPage = _onPage(item);
+    if (onPage) viewModel.keepShownVersion();
     final mediaStreams = _mediaStreamsForCurrentSelection(item);
     final audioStreams = mediaStreams
         .where((s) => s['Type'] == 'Audio')
@@ -4715,14 +4724,20 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
             var listCame = true;
             var allEpisodes = <AggregatedItem>[];
             if (knownNextUp == null) {
+              // What the page knows says which episode to play, alone.
+              final known = viewModel.seriesEpisodes.isEmpty
+                  ? [?shownNextUp]
+                  : viewModel.seriesEpisodes;
               try {
-                allEpisodes = await _episodesForQueue(item, item.id);
+                allEpisodes = await _episodesForQueue(
+                  item,
+                  item.id,
+                  needsList: known.isEmpty,
+                );
               } catch (_) {
-                // What the page knows says which episode to play, alone.
+                if (known.isEmpty) rethrow;
                 listCame = false;
-                allEpisodes = viewModel.seriesEpisodes.isEmpty
-                    ? [?shownNextUp]
-                    : viewModel.seriesEpisodes;
+                allEpisodes = known;
               }
               allEpisodes = allEpisodes
                   .where(isEligibleNextEpisodeCandidate)

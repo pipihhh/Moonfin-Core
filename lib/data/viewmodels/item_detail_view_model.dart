@@ -30,8 +30,10 @@ import '../repositories/seerr_repository.dart';
 import '../utils/blocked_ratings.dart';
 import '../utils/episode_cast_utils.dart';
 import '../utils/playlist_utils.dart';
+import '../utils/version_sources.dart';
 import '../../preference/seerr_preferences.dart';
 import '../../util/episode_playability.dart';
+import '../../util/media_source_summary.dart';
 import '../../util/seerr_credits.dart';
 import '../../util/trace.dart';
 import '../../util/track_memory.dart';
@@ -373,6 +375,26 @@ class ItemDetailViewModel extends ChangeNotifier {
   /// the one most like it when that was another episode of the show.
   String? _savedVersionId;
 
+  /// The versions level with [_savedVersionId], while their tracks have yet to
+  /// say which of them it is.
+  List<Map<String, dynamic>> _levelVersions = const [];
+  bool _settlingVersion = false;
+
+  /// The one of them settled on, kept so a reload doesn't start over.
+  String? _settledVersionId;
+
+  /// Whether the version shown can still change without the viewer.
+  bool get settlingVersion =>
+      _settlingVersion ||
+      (_levelVersions.isNotEmpty && !versionStreamsOnRequest);
+
+  /// Stays on the version shown, now that Play was pressed on it.
+  void keepShownVersion() {
+    if (settlingVersion) _settledVersionId = shownVersionId;
+    _levelVersions = const [];
+    _settlingVersion = false;
+  }
+
   /// The version the page is on, or null for the first one listed.
   String? get shownVersionId => pickedMediaSourceId ?? _savedVersionId;
 
@@ -493,6 +515,7 @@ class ItemDetailViewModel extends ChangeNotifier {
       _selectedSubtitleIndex = null;
     }
     pickedMediaSourceId = id;
+    keepShownVersion();
     final prefs = GetIt.instance<UserPreferences>();
     unawaited(rememberItemVersion(prefs, item, id));
     final picked = item.mediaSources.where((s) => s['Id'] == id).firstOrNull;
@@ -1569,13 +1592,24 @@ class ItemDetailViewModel extends ChangeNotifier {
           serverId: _serverId ?? _client.baseUrl,
           rawData: _withProbedSources(data),
         );
-        saved = savedTracksOf(
-          prefs,
-          loaded,
-          ofShow: hasShowVersion(prefs, loaded) && await _choosesVersion(),
-        );
+        saved = savedTracksOf(prefs, loaded, ofShow: false);
         _savedVersionId = saved.versionId;
+        _levelVersions = const [];
+        if (saved.versionId == null &&
+            hasShowVersion(prefs, loaded) &&
+            await _choosesVersion()) {
+          final level = versionsLikeShows(prefs, loaded);
+          final settled = _settledVersionId;
+          if (loaded.mediaSources.any((s) => s['Id'] == settled)) {
+            _savedVersionId = settled;
+          } else {
+            _savedVersionId = level.firstOrNull?['Id']?.toString();
+            if (level.length > 1) _levelVersions = level;
+          }
+        }
+        final alike = _savedVersionId;
         await _loadProgressVersion(data);
+        if (shownVersionId != alike) _levelVersions = const [];
         final candidate = _withVersionProgress(loaded)!;
         // Checked before the item is published and before the secondary loads
         // fan out, so nothing downstream can read the title and nothing goes
@@ -1775,54 +1809,88 @@ class ItemDetailViewModel extends ChangeNotifier {
         MediaStreamResolver.isLiveTvItem(item.rawData)) {
       return;
     }
-    final sources = item.mediaSources;
-    if (sources.length < 2) return;
+    if (item.mediaSources.length < 2) return;
+    await _settleVersion(item);
+    if (_isDisposed) return;
+    final current = _item;
+    if (current == null || current.mediaSources.isEmpty) return;
     final source =
-        sources
+        current.mediaSources
             .where((s) => s['Id']?.toString() == shownVersionId)
             .firstOrNull ??
-        sources.first;
+        current.mediaSources.first;
     final id = source['Id']?.toString() ?? '';
     if (id.isEmpty ||
-        versionStreams(item, source).isNotEmpty ||
+        versionStreams(current, source).isNotEmpty ||
         !_askedVersions.add(id)) {
       return;
     }
     _loadingVersions.add(id);
     notifyListeners();
     try {
-      final info = await _client.playbackApi.getPlaybackInfo(
-        itemId,
-        requestBody: PlaybackInfoRequest(
-          itemId: itemId,
-          mediaSourceId: id,
-          autoOpenLiveStream: false,
-        ).toJson(),
-        userId: _client.userId,
-      );
-      for (final found
-          in (info['MediaSources'] as List? ?? const []).whereType<Map>()) {
-        final foundId = found['Id']?.toString();
-        if (foundId != null && _listsStreams(found)) {
-          _probedVersions[foundId] = found.cast<String, dynamic>();
-        }
-      }
+      await _probeVersion(id);
     } catch (_) {
       // The pickers stay without that version's tracks.
     }
     _loadingVersions.remove(id);
     if (_isDisposed) return;
-    // The page may have reloaded or moved to another version meanwhile, so
-    // what was found goes into the item as it is now.
-    final current = _item;
-    if (current != null) {
-      _item = AggregatedItem(
-        id: current.id,
-        serverId: current.serverId,
-        rawData: _withProbedSources(current.rawData),
-      );
-    }
+    _showProbedSources();
     notifyListeners();
+  }
+
+  /// Settles which of the versions level for the show the page is on, by their
+  /// tracks. The first one's rows say they're loading meanwhile.
+  Future<void> _settleVersion(AggregatedItem item) async {
+    final level = _levelVersions;
+    final shown = shownVersionId;
+    if (level.isEmpty || shown == null) return;
+    _levelVersions = const [];
+    _settlingVersion = true;
+    _loadingVersions.add(shown);
+    notifyListeners();
+    final version = await settleVersion(
+      GetIt.instance<UserPreferences>(),
+      item,
+      level,
+      ask: (version) async {
+        final id = version['Id'].toString();
+        await _probeVersion(id);
+        return mediaSourceStreams(_probedVersions[id] ?? const {});
+      },
+      limit: PlaybackManager.startLookupTimeout,
+    );
+    _loadingVersions.remove(shown);
+    if (_isDisposed) return;
+    // Picked by hand, played or loaded again meanwhile.
+    if (_settlingVersion) {
+      _settlingVersion = false;
+      _settledVersionId = _savedVersionId = version['Id'].toString();
+    }
+    _showProbedSources();
+    notifyListeners();
+  }
+
+  /// The requests for the versions' streams, by source id. Each goes out once,
+  /// whoever asks and whatever comes back.
+  final _versionProbes = <String, Future<void>>{};
+
+  Future<void> _probeVersion(String id) => _versionProbes[id] ??= () async {
+    for (final found in await fetchVersionSources(_client, itemId, id)) {
+      final foundId = found['Id']?.toString();
+      if (foundId != null) _probedVersions[foundId] = found;
+    }
+  }();
+
+  /// Puts what was found into the item as it is now, since the page may have
+  /// loaded again or moved to another version meanwhile.
+  void _showProbedSources() {
+    final current = _item;
+    if (current == null) return;
+    _item = AggregatedItem(
+      id: current.id,
+      serverId: current.serverId,
+      rawData: _withProbedSources(current.rawData),
+    );
   }
 
   /// A channel item, like one from a plugin's virtual library, comes with a

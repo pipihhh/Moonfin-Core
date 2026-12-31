@@ -58,6 +58,7 @@ import '../../util/season_queue_context.dart';
 import '../../util/subtitle_track_logic.dart';
 import '../../util/playback_track_selection.dart';
 import '../../util/secondary_subtitle_track_selection.dart';
+import '../../data/utils/version_sources.dart';
 import '../../util/media_source_summary.dart';
 import '../../util/track_memory.dart';
 import '../../util/version_match.dart';
@@ -174,6 +175,10 @@ Map<String, dynamic> _playedVersion(
   };
 }
 
+/// Where a queue entry keeps the tracks its versions were asked for, by version
+/// id. Apart from the versions as listed, which are matched by what they list.
+const _versionTracksKey = '__moonfinVersionTracks';
+
 /// Has [manager] save what an item plays with, its version and tracks, for the
 /// item itself and for the rest of its show, and start every item on what is
 /// saved for it. Moving on within a show keeps to the version playing.
@@ -188,6 +193,7 @@ void wireTrackMemory(
     if (item is! AggregatedItem || item.type == 'Audio') return null;
     final client = clientFor(item.serverId);
     if (client == null) return null;
+    final time = Stopwatch()..start();
     // Naming a version other than the downloaded one would stream it instead,
     // or fail with the server out of reach.
     final playsDownload =
@@ -216,38 +222,67 @@ void wireTrackMemory(
       }
     }
 
-    if (choosesVersion &&
-        previousItem is AggregatedItem &&
-        previousStream != null &&
-        _isEpisodeQueueItem(previousItem) &&
-        _isEpisodeQueueItem(item) &&
-        isSameShow(previousItem, item)) {
-      await listVersions(item);
-      if (item.mediaSources.length > 1) {
-        // The show's version is the one playing, or the one that comes back
-        // after an episode without it.
-        var alike = versionLikeShows(prefs, item);
-        if (alike == null && !hasShowVersion(prefs, item)) {
-          await listVersions(previousItem);
-          alike = matchVersion(
-            from: previousItem,
-            playing: _playedVersion(previousItem, previousStream),
-            to: item,
-            versions: item.mediaSources,
-          );
-        }
-        if (alike != null) {
-          return (version: alike, audio: null, subtitle: null);
-        }
-      }
+    Future<List<Map<String, dynamic>>> tracksOf(
+      Map<String, dynamic> version,
+    ) async {
+      final id = version['Id'].toString();
+      final kept =
+          item.rawData[_versionTracksKey] ??=
+              <String, List<Map<String, dynamic>>>{};
+      return kept[id] ??= mediaSourceStreams(
+        (await fetchVersionSources(client, item.id, id))
+                .where((s) => s['Id']?.toString() == id)
+                .firstOrNull ??
+            const {},
+      );
     }
 
+    final previous =
+        previousItem is AggregatedItem &&
+            previousStream != null &&
+            _isEpisodeQueueItem(previousItem) &&
+            _isEpisodeQueueItem(item) &&
+            isSameShow(previousItem, item)
+        ? previousItem
+        : null;
+    final showHasVersion = hasShowVersion(prefs, item);
     if (choosesVersion &&
-        (prefs.getItemVersion(item.id) != null ||
-            hasShowVersion(prefs, item))) {
+        (previous != null ||
+            showHasVersion ||
+            prefs.getItemVersion(item.id) != null)) {
       await listVersions(item);
     }
-    final saved = savedTracksOf(prefs, item, ofShow: choosesVersion);
+    final saved = savedTracksOf(prefs, item, ofShow: false);
+    if (choosesVersion &&
+        item.mediaSources.length > 1 &&
+        (previous != null || saved.versionId == null)) {
+      // The show's version is the one playing, or the one that comes back after
+      // an episode without it.
+      var level = versionsLikeShows(prefs, item);
+      if (previous != null && !showHasVersion) {
+        await listVersions(previous);
+        level = levelVersions(
+          from: previous,
+          playing: _playedVersion(previous, previousStream!),
+          to: item,
+          versions: item.mediaSources,
+        );
+      }
+      if (level.isNotEmpty) {
+        final version = await settleVersion(
+          prefs,
+          item,
+          level,
+          ask: tracksOf,
+          // Ahead of the manager, which drops the choice when its time is up.
+          limit:
+              PlaybackManager.startLookupTimeout -
+              const Duration(milliseconds: 500) -
+              time.elapsed,
+        );
+        return (version: version, audio: null, subtitle: null);
+      }
+    }
     return (
       version: item.mediaSources
           .where((v) => v['Id']?.toString() == saved.versionId)
@@ -276,9 +311,9 @@ void wireTrackMemory(
     if (played['Id'] == null) return;
     // The one most like the show's can still be another, and with nothing alike
     // the default plays. Neither says anything new of the show.
-    final alike = versionLikeShows(prefs, item);
+    final alike = versionsLikeShows(prefs, item);
     if (hasShowVersion(prefs, item) &&
-        (alike == null || alike['Id'] == played['Id'])) {
+        (alike.isEmpty || alike.any((v) => v['Id'] == played['Id']))) {
       return;
     }
     unawaited(rememberShowVersion(prefs, item, played));

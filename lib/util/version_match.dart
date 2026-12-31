@@ -1,3 +1,5 @@
+import 'package:collection/collection.dart' show mergeSort;
+
 import '../data/models/aggregated_item.dart';
 import '../data/utils/video_range_label.dart';
 import 'media_source_summary.dart';
@@ -14,8 +16,22 @@ Map<String, dynamic>? matchVersion({
   required Map<String, dynamic> playing,
   required AggregatedItem to,
   required List<Map<String, dynamic>> versions,
+}) => levelVersions(
+  from: from,
+  playing: playing,
+  to: to,
+  versions: versions,
+).firstOrNull;
+
+/// The [versions] [matchVersion] can only tell apart by their bitrate, the
+/// closest first. Empty when nothing is alike.
+List<Map<String, dynamic>> levelVersions({
+  required AggregatedItem from,
+  required Map<String, dynamic> playing,
+  required AggregatedItem to,
+  required List<Map<String, dynamic>> versions,
 }) {
-  if (versions.length < 2) return null;
+  if (versions.length < 2) return const [];
 
   final name = _versionName(playing, from);
   // Word for word first: in "Version 1" the number can pass for the episode's.
@@ -148,9 +164,10 @@ List<Map<String, dynamic>> _samePicture(
   }).toList();
 }
 
-/// The one with [playing]'s codec, then the most words of its [name], such as
-/// the source and the release group, then the closest bitrate, then the first.
-Map<String, dynamic>? _closest(
+/// Those with [playing]'s codec and then the most words of its [name], such as
+/// the source and the release group. The closest bitrate leads, then the order
+/// they came in.
+List<Map<String, dynamic>> _closest(
   List<Map<String, dynamic>> versions,
   Map<String, dynamic> playing,
   String name,
@@ -172,9 +189,10 @@ Map<String, dynamic>? _closest(
         : (other - bitrate).abs();
   }
 
-  Map<String, dynamic>? best;
-  for (final version in candidates.where((v) => shared(v) == most)) {
-    if (best == null || distance(version) < distance(best)) best = version;
-  }
-  return best;
+  final level = [
+    for (final v in candidates)
+      if (shared(v) == most) v,
+  ];
+  mergeSort(level, compare: (a, b) => distance(a).compareTo(distance(b)));
+  return level;
 }
