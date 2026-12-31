@@ -100,7 +100,7 @@ void main() {
       int seasonNumber = 1,
     }) => isSeasonScopedEpisodeQueue(
       queue,
-      seriesId: _seriesId,
+      playing: _episode('playing'),
       seasonId: seasonId,
       seasonNumber: seasonNumber,
     );
@@ -161,6 +161,87 @@ void main() {
     test('rejects an empty queue and one holding only prerolls', () {
       expect(scoped([]), isFalse);
       expect(scoped([_preroll('preroll')]), isFalse);
+    });
+  });
+
+  // One show held twice: its copies share the name and the numbers, no id.
+  group('a show held twice', () {
+    AggregatedItem item(
+      String type,
+      String id, {
+      String server = 'server',
+      String show = 'show-a',
+      String name = 'A Show',
+      String? seasonId,
+      int? season,
+      int? number,
+    }) => AggregatedItem(
+      id: id,
+      serverId: server,
+      rawData: {
+        'Id': id,
+        'Type': type,
+        if (type == 'Series') 'Name': name else 'SeriesName': name,
+        if (type != 'Series') 'SeriesId': show,
+        'SeasonId': ?seasonId,
+        'ParentIndexNumber': ?season,
+        'IndexNumber': ?number,
+      },
+    );
+    final listed = [
+      for (final n in [1, 3])
+        item('Episode', 'a$n', seasonId: 'a-s6', season: 6, number: n),
+    ];
+    final opened = item(
+      'Episode',
+      'b2',
+      show: 'show-b',
+      seasonId: 'b-s6',
+      season: 6,
+      number: 2,
+    );
+
+    test('is one show, on one server', () {
+      expect(isSameShow(listed.first, opened), isTrue);
+      expect(isSameShow(item('Series', 'show-c'), opened), isTrue);
+      expect(isSameShow(item('Series', 'show-b', name: ''), opened), isTrue);
+      expect(
+        isSameShow(opened, item('Episode', 'x', show: 'show-c', name: 'B')),
+        isFalse,
+      );
+      expect(
+        isSameShow(
+          item('Episode', 'x', show: '', name: ''),
+          item('Episode', 'y', show: '', name: ''),
+        ),
+        isFalse,
+      );
+      expect(
+        isSameShow(opened, item('Episode', 'b2', server: 'other')),
+        isFalse,
+      );
+    });
+
+    test('has one season by its number, by its id without one', () {
+      expect(isSameSeason(listed.first, opened), isTrue);
+      expect(isSameSeason(item('Season', 'a-s6', number: 6), opened), isTrue);
+      expect(isSameSeason(item('Season', 'b-s6', number: 7), opened), isFalse);
+      expect(isSameSeason(item('Season', 'b-s6'), opened), isTrue);
+      expect(isSameSeason(item('Season', 'a-s6'), opened), isFalse);
+    });
+
+    test('still gives a queue of one season', () {
+      for (final playing in [listed.last, opened]) {
+        expect(
+          isSeasonScopedEpisodeQueue(
+            [listed.first, opened, listed.last],
+            playing: playing,
+            seasonId: 'a-s6',
+            seasonNumber: 6,
+          ),
+          isTrue,
+        );
+      }
     });
   });
 

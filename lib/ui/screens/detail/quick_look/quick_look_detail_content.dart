@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 
@@ -11,7 +10,7 @@ import '../../../../l10n/app_localizations.dart';
 import '../../../../preference/detail_section_layout.dart';
 import '../../../../preference/user_preferences.dart';
 import '../../../../util/platform_detection.dart';
-import '../../../navigation/destinations.dart';
+import '../open_season_page.dart';
 import '../../../widgets/baked_gradient.dart';
 import '../../../widgets/bidi_text.dart';
 import '../../../widgets/focus/focusable_button.dart';
@@ -640,13 +639,7 @@ class _QuickLookDetailContentState extends State<QuickLookDetailContent>
           if (seerr != null) {
             showSeerrSeasonRequestDialog(context, seerr, number);
           } else {
-            context.push(
-              Destinations.item(
-                season.id,
-                serverId: season.serverId,
-                full: true,
-              ),
-            );
+            openSeasonItem(context, season, from: _vm.item, full: true);
           }
         },
         onNavigateUp: () {

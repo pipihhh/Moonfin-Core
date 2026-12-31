@@ -53,6 +53,8 @@ import '../../navigation/home_refresh_bus.dart';
 import '../../navigation/app_router.dart';
 import '../../navigation/playback_launcher.dart';
 import 'detail_buttons.dart';
+import 'episode_queue.dart';
+import 'open_season_page.dart';
 import '../../../data/models/upcoming_episode_info.dart';
 import '../../../preference/detail_section_layout.dart';
 import 'detail_episode_images.dart';
@@ -789,7 +791,10 @@ class _ItemDetailScreenState extends State<ItemDetailScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      OpenDetailPage(viewModel: _viewModel, child: _buildPage(context));
+
+  Widget _buildPage(BuildContext context) {
     // Whatever replaces the content starts at its top, so a navbar the old
     // content hid comes back with it.
     final drawn = _viewModel.state == ItemDetailState.ready ? _screen : null;

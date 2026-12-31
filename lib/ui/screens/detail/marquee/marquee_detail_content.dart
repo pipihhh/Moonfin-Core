@@ -45,6 +45,7 @@ import '../detail_episode_images.dart';
 import '../detail_backdrop.dart';
 import '../detail_layout_metrics.dart';
 import '../detail_page.dart';
+import '../episode_queue.dart';
 import '../item_detail_screen.dart';
 import '../upcoming_episode_badge.dart';
 import '../minimalist/widgets/minimalist_episodes_section.dart';
@@ -122,6 +123,9 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
   /// The episode the hero shows on a season tab, on TV and desktop. Null
   /// until one is picked, which leaves the season's default.
   String? _pickedId;
+
+  /// The season or episode the page was opened for. See [MarqueeOpenOn].
+  AggregatedItem? _openedFor;
 
   /// The book picked in a book's series row, on TV and desktop. Null, or
   /// the page's own book, leaves the page's book in the hero. The other tabs
@@ -767,6 +771,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
         seriesId: seriesId,
         seasonId: seasonId,
         episodeId: item.type == 'Episode' ? item.id : null,
+        item: item,
       );
       context.pushReplacement(
         Destinations.item(seriesId, serverId: item.serverId),
@@ -800,6 +805,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
         if (MarqueeOpenOn.take(item.id) case final open?) {
           _seasonId = open.seasonId;
           _pickedId = open.episodeId;
+          _openedFor = open.item;
           _claimEpisode = open.episodeId != null && m.isTv;
           HubFocusMemory.clear(_episodesHub(open.seasonId));
         }
@@ -811,7 +817,19 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
     final seasons = isSeries
         ? marqueeSeasonTabs(_vm.seasons)
         : const <AggregatedItem>[];
-    final season = seasons.where((s) => s.id == _seasonId).firstOrNull;
+    var season = seasons.where((s) => s.id == _seasonId).firstOrNull;
+    if (season == null && seasons.isNotEmpty) {
+      final opened = _openedFor;
+      final number = opened?.type == 'Season'
+          ? opened?.indexNumber
+          : opened?.parentIndexNumber;
+      if (number != null &&
+          _seasonId != null &&
+          (opened?.id == _seasonId || opened?.seasonId == _seasonId)) {
+        season = seasons.where((s) => s.indexNumber == number).firstOrNull;
+        _seasonId = season?.id ?? _seasonId;
+      }
+    }
     if (isSeries) _vm.pickSeason(season?.indexNumber);
     // Opened for a season (an episode from Continue Watching): the skeleton
     // stays until the seasons are in, rather than the Series tab showing
@@ -831,6 +849,10 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
     final episodes = season == null
         ? const <AggregatedItem>[]
         : marqueeSeasonEpisodes(_vm.seriesEpisodes, season);
+    if (_pickedId != null && _pickedId == _openedFor?.id) {
+      final at = episodeIndexIn(episodes, _openedFor);
+      if (at >= 0) _pickedId = episodes[at].id;
+    }
     // A book's series row: the book picked there takes the hero, as an
     // episode does, on TV and desktop.
     final bookPage = switch (item.type) {
@@ -1450,6 +1472,15 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
           : widget.onActionsExpandedChanged,
       omitDownloads: true,
     );
+    // The model of a season or an episode is made while focus passes along
+    // the cards, so its version's tracks are only fetched once the viewer
+    // turns to its strip. The phone puts one up when asked for.
+    if (detached) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(rowVm.loadVersionStreams());
+      });
+    }
+    void ask() => unawaited(rowVm.loadVersionStreams());
     final strip = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1477,9 +1508,22 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
     );
     // A watched episode's Play reads "Replay"; a person has no ticket.
     if (item.type == 'Person') return MarqueeIconsOnly(child: strip);
+    final asking = vm == null
+        ? strip
+        : MouseRegion(
+            onEnter: (_) => ask(),
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onFocusChange: (focused) {
+                if (focused) ask();
+              },
+              child: strip,
+            ),
+          );
     return item.type == 'Episode' && item.isPlayed
-        ? MarqueeReplay(child: strip)
-        : strip;
+        ? MarqueeReplay(child: asking)
+        : asking;
   }
 
   /// The art, never blurred: the details background setting dims it

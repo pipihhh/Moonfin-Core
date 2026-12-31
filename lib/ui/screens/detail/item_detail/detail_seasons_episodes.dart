@@ -95,6 +95,9 @@ class DetailSeasonsRow extends StatelessWidget {
   /// it isn't in the library.
   final void Function(int seasonNumber)? onSeasonTap;
 
+  /// The item whose page the row is on.
+  final AggregatedItem? pageItem;
+
   const DetailSeasonsRow({
     required this.seasons,
     required this.imageApi,
@@ -105,6 +108,7 @@ class DetailSeasonsRow extends StatelessWidget {
     this.onItemLongPress,
     this.seerrSeasonStatus,
     this.onSeasonTap,
+    this.pageItem,
   });
 
   @override
@@ -205,9 +209,7 @@ class DetailSeasonsRow extends StatelessWidget {
                 : (_, event) => onItemKeyEvent!(index, event),
             onTap: onSeasonTap != null
                 ? () => onSeasonTap!(season.indexNumber ?? 0)
-                : () => context.push(
-                    Destinations.item(season.id, serverId: season.serverId),
-                  ),
+                : () => openSeasonItem(context, season, from: pageItem),
             onLongPress: onItemLongPress != null
                 ? () => onItemLongPress!(season)
                 : null,
@@ -277,7 +279,9 @@ class DetailSeasonsRow extends StatelessWidget {
 
 class _EpisodesRow extends StatelessWidget {
   final List<AggregatedItem> episodes;
-  final String currentEpisodeId;
+
+  /// The episode whose page this is.
+  final AggregatedItem pageItem;
   final ImageApi imageApi;
   final ScrollController? scrollController;
   final FocusNode? firstItemFocusNode;
@@ -293,7 +297,7 @@ class _EpisodesRow extends StatelessWidget {
 
   const _EpisodesRow({
     required this.episodes,
-    required this.currentEpisodeId,
+    required this.pageItem,
     required this.imageApi,
     this.scrollController,
     this.firstItemFocusNode,
@@ -355,10 +359,11 @@ class _EpisodesRow extends StatelessWidget {
             SizedBox(width: gap(isMobile: isMobile)),
         itemBuilder: (context, index) {
           final ep = episodes[index];
-          final isCurrent = ep.id == currentEpisodeId;
+          final isCurrent = isSameEpisode(ep, pageItem);
           return _EpisodeListCard(
             episode: ep,
             isCurrent: isCurrent,
+            pageItem: pageItem,
             imageApi: imageApi,
             isMobile: isMobile,
             focusNode: index == focusIndex.clamp(0, episodes.length - 1)
@@ -379,6 +384,7 @@ class _EpisodesRow extends StatelessWidget {
 class _EpisodeListCard extends StatefulWidget {
   final AggregatedItem episode;
   final bool isCurrent;
+  final AggregatedItem pageItem;
   final ImageApi imageApi;
   final bool isMobile;
   final FocusNode? focusNode;
@@ -392,6 +398,7 @@ class _EpisodeListCard extends StatefulWidget {
   const _EpisodeListCard({
     required this.episode,
     required this.isCurrent,
+    required this.pageItem,
     required this.imageApi,
     required this.isMobile,
     this.focusNode,
@@ -418,17 +425,16 @@ class _EpisodeListCardState extends State<_EpisodeListCard>
     showContextMenu(context, widget.episode, onChanged: widget.onChanged);
   }
 
-  // The row only shows on an episode, so the one picked takes this page's place.
   void _open() {
     if (widget.isCurrent) {
       playItemOnScreen(context);
       return;
     }
-    _openEpisodeDetails(
+    openEpisodePage(
       context,
       widget.episode,
+      from: widget.pageItem,
       contextSeasonId: widget.contextSeasonId,
-      replacePage: true,
     );
   }
 
@@ -667,25 +673,6 @@ class _EpisodeListCardState extends State<_EpisodeListCard>
   }
 }
 
-/// With [replacePage] the episode takes the current page's place, so Back
-/// leaves the run of episodes in one press.
-void _openEpisodeDetails(
-  BuildContext context,
-  AggregatedItem episode, {
-  String? contextSeasonId,
-  bool replacePage = false,
-}) {
-  final location = Destinations.item(
-    episode.id,
-    serverId: episode.serverId,
-    seasonContext: seasonContextParam(
-      contextSeasonId: contextSeasonId,
-      episodeSeasonId: episode.seasonId,
-    ),
-  );
-  replacePage ? context.pushReplacement(location) : context.push(location);
-}
-
 class DetailNextUpCard extends StatefulWidget {
   final AggregatedItem episode;
   final ImageApi imageApi;
@@ -696,8 +683,8 @@ class DetailNextUpCard extends StatefulWidget {
   /// [DetailEpisodeCard.contextSeasonId].
   final String? contextSeasonId;
 
-  /// See [DetailEpisodeCard.replacePage].
-  final bool replacePage;
+  /// See [DetailEpisodeCard.pageItem].
+  final AggregatedItem? pageItem;
 
   const DetailNextUpCard({
     required this.episode,
@@ -705,7 +692,7 @@ class DetailNextUpCard extends StatefulWidget {
     this.focusNode,
     this.onKeyEvent,
     this.contextSeasonId,
-    this.replacePage = false,
+    this.pageItem,
   });
 
   @override
@@ -715,11 +702,11 @@ class DetailNextUpCard extends StatefulWidget {
 class DetailNextUpCardState extends State<DetailNextUpCard>
     with FocusStateMixin {
   void _open() {
-    _openEpisodeDetails(
+    openEpisodePage(
       context,
       widget.episode,
+      from: widget.pageItem,
       contextSeasonId: widget.contextSeasonId,
-      replacePage: widget.replacePage,
     );
   }
 
@@ -938,8 +925,9 @@ class DetailEpisodeCard extends StatefulWidget {
 
   final bool isActive;
 
-  /// Set on an episode's own page, so the episode picked takes that page's place.
-  final bool replacePage;
+  /// The item whose page the card is on. From another episode's page the one
+  /// picked takes that page's place.
+  final AggregatedItem? pageItem;
 
   /// The episode whose page this is, which plays rather than opens.
   final bool isOnScreen;
@@ -952,7 +940,7 @@ class DetailEpisodeCard extends StatefulWidget {
     this.onKeyEvent,
     this.contextSeasonId,
     this.isActive = false,
-    this.replacePage = false,
+    this.pageItem,
     this.isOnScreen = false,
   });
 
@@ -979,11 +967,11 @@ class DetailEpisodeCardState extends State<DetailEpisodeCard>
       playItemOnScreen(context);
       return;
     }
-    _openEpisodeDetails(
+    openEpisodePage(
       context,
       widget.episode,
+      from: widget.pageItem,
       contextSeasonId: widget.contextSeasonId,
-      replacePage: widget.replacePage,
     );
   }
 

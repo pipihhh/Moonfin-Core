@@ -1543,7 +1543,14 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
 
       final isPhoto = item.type == 'Photo';
       final ws = watchStateOf(item);
-      _play(context, item, resume: !fromStart && !isPhoto && ws.hasProgress);
+      // A show or a season can hold an episode part way through without having
+      // any progress of its own.
+      final holdsEpisodes = item.type == 'Series' || item.type == 'Season';
+      _play(
+        context,
+        item,
+        resume: !fromStart && !isPhoto && (ws.hasProgress || holdsEpisodes),
+      );
     });
   }
 
@@ -1557,6 +1564,10 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     if (queued?.id == item.id &&
         resolution != null &&
         resolution.mediaStreams.isNotEmpty &&
+        // Another version than the one picked here may be what played.
+        (selectedSource == null ||
+            item.mediaSources.length < 2 ||
+            resolution.mediaSourceId == selectedSource['Id']) &&
         !manager.streamsOutdatedFor(item.id)) {
       return resolution.mediaStreams;
     }
@@ -1867,12 +1878,13 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       seasonAllUnwatched = viewModel.episodes.every(
         (e) =>
             !e.isPlayed &&
-            (e.playedPercentage == null || e.playedPercentage == 0),
+            (e.playedPercentage == null || e.playedPercentage == 0) &&
+            !hasResumePosition(e),
       );
       if (!seasonAllWatched && !seasonAllUnwatched) {
-        try {
-          seasonNextUpEp = viewModel.episodes.firstWhere((e) => !e.isPlayed);
-        } catch (_) {}
+        seasonNextUpEp = episodeToCarryOn(
+          viewModel.episodes.where(isEligibleNextEpisodeCandidate),
+        );
       }
     }
     final selectedSource = selectedMediaSourceForItem(
@@ -1910,7 +1922,10 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       if (isFullyWatched) {
         playButtonLabel = l10n.replay;
       } else if (isFullyUnwatched) {
-        playButtonLabel = l10n.play;
+        final nextUp = viewModel.nextUp;
+        playButtonLabel = nextUp != null && partWayEpisode([nextUp]) != null
+            ? l10n.resume
+            : l10n.play;
       } else {
         final nextUp = viewModel.nextUp;
         if (nextUp != null) {
@@ -1963,14 +1978,15 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
             resume: seasonRewatchEp != null || seasonNextUpEp != null,
           );
         } else {
-          // A watched series or box set may have an episode being rewatched,
-          // which only the queue fetched on play can tell.
+          // A series may have an episode part way through, or being rewatched,
+          // and a watched box set too, which only the queue fetched on play
+          // can tell.
           _play(
             context,
             item,
             resume: isBoxSet
                 ? !boxSetAllUnwatched
-                : (!isPhoto && (hasProgress || (isSeries && isFullyWatched))),
+                : (!isPhoto && (hasProgress || isSeries)),
           );
         }
       },
@@ -3685,8 +3701,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     }
     if (episodes == null) return null;
     final playable = episodes.where(isEligibleNextEpisodeCandidate);
-    return playable.where((e) => !e.isPlayed).firstOrNull ??
-        playable.firstOrNull;
+    return episodeToCarryOn(playable) ?? playable.firstOrNull;
   }
 
   void _watchWithGroup(BuildContext context, AggregatedItem item) {
@@ -4282,7 +4297,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     }
 
     if (isSpecialEpisode(target)) {
-      final at = airedEpisodes.indexWhere((e) => e.id == target.id);
+      final at = episodeIndexIn(airedEpisodes, target);
       if (at >= 0) {
         // Airs-before is the common case, so the season that follows leads.
         for (var i = at + 1; i < airedEpisodes.length; i++) {
@@ -4310,7 +4325,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
           seasonData['Items'],
           serverId,
         );
-        if (!seasonEpisodes.any((e) => e.id == target.id)) continue;
+        if (episodeIndexIn(seasonEpisodes, target) < 0) continue;
         final playable = seasonEpisodes
             .where(isEligibleNextEpisodeCandidate)
             .toList();
@@ -4469,73 +4484,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     _syncAudioSelectionFromActivePlayback();
     _syncSubtitleSelectionFromActivePlayback();
 
-    final lastPlayed = manager.lastPlayedItem;
-    if (lastPlayed is AggregatedItem) {
-      final lastPlayedType = lastPlayed.type?.toLowerCase();
-      final currentType = viewModel.item?.type?.toLowerCase();
-
-      if (currentType == 'episode' &&
-          lastPlayedType == 'episode' &&
-          lastPlayed.id != widget.itemId) {
-        if (context.mounted) {
-          // An inlined special owns the Specials season while being listed in
-          // the one on screen, so membership of the loaded list, not the
-          // season id, decides whether playback left the season.
-          final browsedSeasonId = viewModel.effectiveSeasonId;
-          final stayedInSeason =
-              viewModel.episodes.any((e) => e.id == lastPlayed.id) ||
-              lastPlayed.seasonId == browsedSeasonId;
-          // A special's own season is Specials, which is never the season the
-          // viewer was moved into. Rebuilding the stack under it would drop
-          // them into Specials instead.
-          if (!stayedInSeason &&
-              !isSpecialEpisode(lastPlayed) &&
-              lastPlayed.seasonId != null &&
-              lastPlayed.seasonId!.isNotEmpty) {
-            final router = GoRouter.of(context);
-            router.pushReplacement(
-              Destinations.item(
-                lastPlayed.seasonId!,
-                serverId: lastPlayed.serverId,
-              ),
-            );
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              router.push(
-                Destinations.item(lastPlayed.id, serverId: lastPlayed.serverId),
-              );
-            });
-          } else {
-            context.pushReplacement(
-              Destinations.item(
-                lastPlayed.id,
-                serverId: lastPlayed.serverId,
-                seasonContext: seasonContextParam(
-                  contextSeasonId: browsedSeasonId,
-                  episodeSeasonId: lastPlayed.seasonId,
-                ),
-              ),
-            );
-          }
-        }
-        return true;
-      } else if (currentType == 'season' &&
-          lastPlayedType == 'episode' &&
-          lastPlayed.seasonId != null &&
-          lastPlayed.seasonId!.isNotEmpty &&
-          lastPlayed.seasonId != widget.itemId &&
-          // A special inlined into this season is displayed here, so finishing
-          // on one must not bounce the viewer over to the Specials season.
-          !viewModel.episodes.any((e) => e.id == lastPlayed.id)) {
-        if (context.mounted) {
-          context.pushReplacement(
-            Destinations.item(
-              lastPlayed.seasonId!,
-              serverId: lastPlayed.serverId,
-            ),
-          );
-        }
-        return true;
-      }
+    if (followLastPlayed(context, viewModel, manager.lastPlayedItem)) {
+      return true;
     }
 
     if (reloadOnReturn) {
@@ -4616,6 +4566,10 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     bool useExternalPlayer = false,
   }) async {
     final manager = GetIt.instance<PlaybackManager>();
+    // The version and tracks picked on an episode's page are its own, not
+    // those of another episode a layout lists with it.
+    final ownPicks =
+        viewModel.item?.type != 'Episode' || viewModel.item?.id == item.id;
     final mediaStreams = _mediaStreamsForCurrentSelection(item);
     final audioStreams = mediaStreams
         .where((s) => s['Type'] == 'Audio')
@@ -4761,16 +4715,20 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
               throw PlaybackStartupRecoveryAbortedException();
             }
 
-            // Resuming a watched run carries on with an episode being
-            // rewatched instead of starting over.
+            // Resuming carries on with the episode part way through, which a
+            // show with nothing finished has too, or in a watched run with the
+            // one being rewatched, instead of starting over.
+            final partWay = isFullyUnwatched && resume
+                ? partWayEpisode(allEpisodes)
+                : null;
             final rewatch = isFullyWatched && resume
                 ? latestRewatch(allEpisodes)
                 : null;
             AggregatedItem targetEpisode;
             if (knownNextUp != null) {
               targetEpisode = knownNextUp;
-            } else if (rewatch != null) {
-              targetEpisode = rewatch;
+            } else if ((partWay ?? rewatch) case final started?) {
+              targetEpisode = started;
             } else if (isFullyWatched || isFullyUnwatched) {
               targetEpisode = allEpisodes.firstWhere(
                 (e) => e.parentIndexNumber == 1 && e.indexNumber == 1,
@@ -4785,9 +4743,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
               final shownNextUp = viewModel.nextUp;
               var nextUp = shownNextUp;
               if (shownNextUp != null && shownNextUp.isPlayed) {
-                final at = allEpisodes.indexWhere(
-                  (e) => e.id == shownNextUp.id,
-                );
+                final at = episodeIndexIn(allEpisodes, shownNextUp);
                 nextUp = at < 0
                     ? null
                     : allEpisodes
@@ -4797,13 +4753,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
               }
               targetEpisode =
                   nextUp ??
-                  allEpisodes.firstWhere(
-                    (e) => !e.isPlayed && (e.playedPercentage ?? 0) > 0,
-                    orElse: () => allEpisodes.firstWhere(
-                      (e) => !e.isPlayed,
-                      orElse: () => allEpisodes.first,
-                    ),
-                  );
+                  episodeToCarryOn(allEpisodes) ??
+                  allEpisodes.first;
             }
 
             final playableSeasonEpisodes = await _seasonQueueContaining(
@@ -4814,14 +4765,10 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
               airedEpisodes: allEpisodes,
               fields: episodeQueueFields,
             );
-            final queueEpisodes = playableSeasonEpisodes.isNotEmpty
-                ? playableSeasonEpisodes
-                : <AggregatedItem>[targetEpisode];
-
-            final startIndex = queueEpisodes.indexWhere(
-              (e) => e.id == targetEpisode.id,
+            final (queue: queueEpisodes, index: idx) = queueStartingAt(
+              playableSeasonEpisodes,
+              targetEpisode,
             );
-            final idx = startIndex >= 0 ? startIndex : 0;
             final (selectedEpisode, seriesQueue) =
                 await _hydrateEpisodeQueue(queueEpisodes, idx);
             final startPosition =
@@ -4882,14 +4829,17 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
             if (episodes.isEmpty) {
               throw PlaybackStartupRecoveryAbortedException();
             }
-            final startIndex = resume
-                ? episodes.indexWhere(
-                    (e) => (e.playedPercentage ?? 0) > 0 && !e.isPlayed,
-                  )
-                : episodes.indexWhere((e) => !e.isPlayed);
-            final idx = startIndex >= 0 ? startIndex : 0;
+            final target =
+                (resume
+                    ? episodeToCarryOn(episodes) ?? latestRewatch(episodes)
+                    : episodes.where((e) => !e.isPlayed).firstOrNull) ??
+                episodes.first;
+            final (queue: queueEpisodes, index: idx) = queueStartingAt(
+              episodes,
+              target,
+            );
             final (selectedEpisode, seasonQueue) =
-                await _hydrateEpisodeQueue(episodes, idx);
+                await _hydrateEpisodeQueue(queueEpisodes, idx);
             ensureLaunchStillWanted(launchSession);
             final startPosition = resume
                 ? (selectedEpisode.playbackPosition ?? Duration.zero)
@@ -4942,11 +4892,13 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
 
           case 'Episode':
             var episodes = viewModel.episodes;
-            if (episodes.isEmpty || !episodes.any((e) => e.id == item.id)) {
+            if (episodeIndexIn(episodes, item) < 0) {
               final seriesId = item.seriesId;
               // Matches the list on screen, which for an inlined special is the
               // season being browsed rather than Specials.
-              final seasonId = viewModel.effectiveSeasonId ?? item.seasonId;
+              final seasonId = viewModel.item?.id == item.id
+                  ? viewModel.effectiveSeasonId ?? item.seasonId
+                  : item.seasonId ?? viewModel.effectiveSeasonId;
               if (seriesId != null && seriesId.isNotEmpty) {
                 try {
                   const episodeQueueFields = 'Overview,RunTimeTicks,UserData';
@@ -4965,16 +4917,16 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
             }
             ensureLaunchStillWanted(launchSession);
 
-            if (episodes.length > 1) {
-              final playableEpisodes = episodes
-                  .where(
-                    (e) => e.id == item.id || isEligibleNextEpisodeCandidate(e),
-                  )
-                  .toList();
-              final startIndex = playableEpisodes.indexWhere(
-                (e) => e.id == item.id,
-              );
-              final idx = startIndex >= 0 ? startIndex : 0;
+            final (queue: playableEpisodes, index: idx) = queueStartingAt(
+              [
+                for (final e in episodes)
+                  if (isSameEpisode(e, item) ||
+                      isEligibleNextEpisodeCandidate(e))
+                    e,
+              ],
+              item,
+            );
+            if (playableEpisodes.length > 1) {
               final (selectedEpisode, episodeQueue) =
                   await _hydrateEpisodeQueue(
                     playableEpisodes,
@@ -5011,12 +4963,13 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                 target: selectedEpisode,
                 startIndex: idx,
                 startPosition: startPosition,
-                audioStreamIndex: audioStreamIndex,
-                subtitleStreamIndex: subtitleStreamIndex,
-                mediaSourceId: widget.selectedMediaSourceId,
-                audioSelectionExplicit: viewModel.selectedAudioIndex != null,
+                audioStreamIndex: ownPicks ? audioStreamIndex : null,
+                subtitleStreamIndex: ownPicks ? subtitleStreamIndex : null,
+                mediaSourceId: ownPicks ? widget.selectedMediaSourceId : null,
+                audioSelectionExplicit:
+                    ownPicks && viewModel.selectedAudioIndex != null,
                 subtitleSelectionExplicit:
-                    viewModel.selectedSubtitleIndex != null,
+                    ownPicks && viewModel.selectedSubtitleIndex != null,
                 directAllowed: directAllowed,
               );
               break;
@@ -5377,7 +5330,9 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                 : Duration.zero;
             final prerolls = await prerollsFor(item, startPosition);
             ensureLaunchStillWanted(launchSession);
-            final selectedMediaSourceId = widget.selectedMediaSourceId;
+            final selectedMediaSourceId = ownPicks
+                ? widget.selectedMediaSourceId
+                : null;
             final dvForceTranscode =
                 !isAudio &&
                 context.mounted &&
@@ -5392,12 +5347,13 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
               prerolls: prerolls,
               target: item,
               startPosition: startPosition,
-              audioStreamIndex: audioStreamIndex,
-              subtitleStreamIndex: subtitleStreamIndex,
+              audioStreamIndex: ownPicks ? audioStreamIndex : null,
+              subtitleStreamIndex: ownPicks ? subtitleStreamIndex : null,
               mediaSourceId: selectedMediaSourceId,
-              audioSelectionExplicit: viewModel.selectedAudioIndex != null,
+              audioSelectionExplicit:
+                  ownPicks && viewModel.selectedAudioIndex != null,
               subtitleSelectionExplicit:
-                  viewModel.selectedSubtitleIndex != null,
+                  ownPicks && viewModel.selectedSubtitleIndex != null,
               directAllowed: directAllowed,
             );
         }
@@ -5858,7 +5814,40 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       selectedIndex: currentIdx >= 0 ? currentIdx : null,
     );
     if (result != null && result < streams.length) {
-      setState(() => _selectedAudioIndex = streams[result]['Index'] as int?);
+      final streamIndex = streams[result]['Index'] as int?;
+      setState(() => _selectedAudioIndex = streamIndex);
+      await _rememberForSeries(streams, streamIndex, audio: true);
+    }
+  }
+
+  /// Keeps a track picked on an episode's page for the rest of its show, the
+  /// same as one picked in the player, so the latest pick is the one that
+  /// counts.
+  Future<void> _rememberForSeries(
+    List<Map<String, dynamic>> streams,
+    int? streamIndex, {
+    required bool audio,
+  }) async {
+    final item = viewModel.item;
+    if (item == null || item.type != 'Episode') return;
+    final pref = createSeriesTrackPreferenceFromStream(
+      streams: streams,
+      selectedIndex: streamIndex,
+    );
+    if (pref.isEmpty) return;
+    final prefs = GetIt.instance<UserPreferences>();
+    // The season's list can file its episodes under another id of the show,
+    // and the episodes that play next go by that one.
+    final seriesIds = {
+      ?item.seriesId,
+      for (final episode in viewModel.episodes)
+        if (isSameShow(item, episode)) ?episode.seriesId,
+    };
+    for (final id in seriesIds) {
+      if (id.isEmpty) continue;
+      await (audio
+          ? prefs.setSeriesAudioPreference(id, pref)
+          : prefs.setSeriesSubtitlePreference(id, pref));
     }
   }
 
@@ -6025,6 +6014,12 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
 
       if (newStream != null) {
         setState(() => _selectedSubtitleIndex = newStream['Index'] as int?);
+        await _rememberForSeries(
+          [...subtitleStreams, newStream],
+          newStream['Index'] as int?,
+          audio: false,
+        );
+        if (!context.mounted) return;
         trySnackBar(
           messenger,
           SnackBar(
@@ -6072,7 +6067,6 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     List<Map<String, dynamic>> streams,
     List<Map<String, dynamic>> audioStreams,
   ) async {
-    final prefs = GetIt.instance<UserPreferences>();
     _syncSubtitleSelectionFromActivePlayback();
     final canDownloadRemote = _canDownloadRemoteSubtitles(item);
     final displayStreams = sortedSubtitleStreams(streams);
@@ -6137,13 +6131,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       );
       if (streamIndex != null) {
         setState(() => _selectedSubtitleIndex = streamIndex);
-        if (item.type == 'Episode' && item.seriesId != null) {
-          final pref = createSeriesTrackPreferenceFromStream(
-            streams: streams,
-            selectedIndex: streamIndex,
-          );
-          await prefs.setSeriesSubtitlePreference(item.seriesId!, pref);
-        }
+        await _rememberForSeries(streams, streamIndex, audio: false);
       }
     }
   }
@@ -6224,12 +6212,28 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     }
 
     final choices = <DetailTrackChoice>[];
-    if (audio.length > 1 && shows(DetailButton.audio)) {
+    final loading =
+        streams.isEmpty &&
+        viewModel.isLoadingVersion(source?['Id']?.toString());
+    if (loading) {
+      for (final kind in const [DetailButton.audio, DetailButton.subtitles]) {
+        if (!shows(kind)) continue;
+        choices.add(DetailTrackChoice(kind, l10n.loadingTracks, opens: false));
+      }
+    }
+    if (audio.isNotEmpty && shows(DetailButton.audio)) {
       final current =
           byIndex(audio, _effectiveAudioStreamIndex(audio)) ?? audio.first;
-      choices.add(DetailTrackChoice(DetailButton.audio, nameOf(current)));
+      choices.add(
+        DetailTrackChoice(
+          DetailButton.audio,
+          nameOf(current),
+          opens: audio.length > 1,
+        ),
+      );
     }
-    if ((subtitles.isNotEmpty || _canDownloadRemoteSubtitles(item)) &&
+    if (!loading &&
+        (subtitles.isNotEmpty || _canDownloadRemoteSubtitles(item)) &&
         shows(DetailButton.subtitles)) {
       final current = byIndex(
         subtitles,
@@ -6312,10 +6316,14 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     );
   }
 
-  /// Opens the picker a [trackChoices] entry stands for.
+  /// Opens the picker a [trackChoices] entry stands for, when it has one.
   void openTrackPicker(DetailButton kind) {
     final item = viewModel.item;
     if (item == null) return;
+    final choice = trackChoices(
+      AppLocalizations.of(context),
+    ).where((c) => c.kind == kind).firstOrNull;
+    if (choice == null || !choice.opens) return;
     switch (kind) {
       case DetailButton.audio:
         final source = selectedMediaSourceForItem(

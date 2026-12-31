@@ -86,6 +86,27 @@ class _PlaylistItemIndexEntry {
   }
 }
 
+/// The streams of [source], one of [item]'s versions. The item's own streams
+/// are its first version's, so they stand in for that one only and another
+/// version without any answers with none.
+List<Map<String, dynamic>> versionStreams(
+  AggregatedItem item,
+  Map<String, dynamic>? source,
+) {
+  final listed = source?['MediaStreams'];
+  if (listed is List) {
+    final streams = listed
+        .whereType<Map>()
+        .map((e) => e.cast<String, dynamic>())
+        .toList(growable: false);
+    if (streams.isNotEmpty) return streams;
+  }
+  return source == null ||
+          source['Id'] == item.mediaSources.firstOrNull?['Id']
+      ? item.mediaStreams
+      : const [];
+}
+
 enum ItemDetailState { loading, ready, blocked, error }
 
 /// Why a delete request failed.
@@ -749,6 +770,23 @@ class ItemDetailViewModel extends ChangeNotifier {
   /// a reload of the item doesn't put the placeholder back.
   List<Map<String, dynamic>>? _probedMediaSources;
 
+  /// What the server found in each of the item's versions that came without
+  /// streams, by source id, kept for the same reason.
+  final _probedVersions = <String, Map<String, dynamic>>{};
+
+  /// The versions already asked about. Each is asked once, whatever came back,
+  /// so a server that refuses isn't pressed.
+  final _askedVersions = <String>{};
+  final _loadingVersions = <String>{};
+
+  /// Whether the streams of the version [sourceId] are on their way.
+  bool isLoadingVersion(String? sourceId) =>
+      _loadingVersions.contains(sourceId);
+
+  /// Leaves [loadVersionStreams] to the page, for one that goes through a row
+  /// of episodes with a view model each.
+  final bool versionStreamsOnRequest;
+
   /// The Seerr side of this title, when there is one. Null until the lookup
   /// lands, and null forever when Seerr is off or doesn't know the title.
   SeerrMediaDetailViewModel? _seerr;
@@ -1022,6 +1060,7 @@ class ItemDetailViewModel extends ChangeNotifier {
     required TmdbRepository tmdbRepository,
     String? libraryId,
     this._cardItem,
+    this.versionStreamsOnRequest = false,
   }) : _serverId = serverId,
        _libraryId = libraryId,
        _client = client,
@@ -1484,7 +1523,7 @@ class ItemDetailViewModel extends ChangeNotifier {
           AggregatedItem(
             id: itemId,
             serverId: _serverId ?? _client.baseUrl,
-            rawData: data,
+            rawData: _withProbedSources(data),
           ),
         )!;
         // Checked before the item is published and before the secondary loads
@@ -1634,8 +1673,91 @@ class ItemDetailViewModel extends ChangeNotifier {
   /// they are known.
   Map<String, dynamic> _withProbedSources(Map<String, dynamic> data) {
     final probed = _probedMediaSources;
-    if (probed == null || !_hasPlaceholderSource(data)) return data;
-    return <String, dynamic>{...data, 'MediaSources': probed};
+    if (probed != null && _hasPlaceholderSource(data)) {
+      return <String, dynamic>{...data, 'MediaSources': probed};
+    }
+    final sources = data['MediaSources'];
+    if (_probedVersions.isEmpty || sources is! List) return data;
+    return <String, dynamic>{
+      ...data,
+      'MediaSources': [
+        for (final source in sources)
+          if (source is Map &&
+              !_listsStreams(source) &&
+              _probedVersions[source['Id']?.toString()] != null)
+            {
+              ...source,
+              ..._probedVersions[source['Id'].toString()]!,
+              'Name': ?source['Name'],
+            }
+          else
+            source,
+      ],
+    };
+  }
+
+  static bool _listsStreams(Map source) =>
+      (source['MediaStreams'] as List?)?.isNotEmpty ?? false;
+
+  /// Asks the server for the streams of the picked version when the item has
+  /// several and that one came without any, as a .strm does until it's played.
+  /// Only that version is asked about.
+  Future<void> loadVersionStreams() async {
+    final item = _item;
+    if (item == null ||
+        _isCardCopy ||
+        !_probedSourceTypes.contains(item.type) ||
+        MediaStreamResolver.isLiveTvItem(item.rawData)) {
+      return;
+    }
+    final sources = item.mediaSources;
+    if (sources.length < 2) return;
+    final source =
+        sources
+            .where((s) => s['Id']?.toString() == pickedMediaSourceId)
+            .firstOrNull ??
+        sources.first;
+    final id = source['Id']?.toString() ?? '';
+    if (id.isEmpty ||
+        versionStreams(item, source).isNotEmpty ||
+        !_askedVersions.add(id)) {
+      return;
+    }
+    _loadingVersions.add(id);
+    notifyListeners();
+    try {
+      final info = await _client.playbackApi.getPlaybackInfo(
+        itemId,
+        requestBody: PlaybackInfoRequest(
+          itemId: itemId,
+          mediaSourceId: id,
+          autoOpenLiveStream: false,
+        ).toJson(),
+        userId: _client.userId,
+      );
+      for (final found
+          in (info['MediaSources'] as List? ?? const []).whereType<Map>()) {
+        final foundId = found['Id']?.toString();
+        if (foundId != null && _listsStreams(found)) {
+          _probedVersions[foundId] = found.cast<String, dynamic>();
+        }
+      }
+    } catch (_) {
+      // The pickers stay without that version's tracks.
+    }
+    _loadingVersions.remove(id);
+    if (_isDisposed) return;
+    // The page may have reloaded or moved to another version meanwhile, so
+    // what was found goes into the item as it is now.
+    final current = _item;
+    if (current != null) {
+      _item = AggregatedItem(
+        id: current.id,
+        serverId: current.serverId,
+        rawData: _withProbedSources(current.rawData),
+      );
+    }
+    notifyListeners();
   }
 
   /// A channel item, like one from a plugin's virtual library, comes with a
@@ -1645,6 +1767,10 @@ class ItemDetailViewModel extends ChangeNotifier {
   Future<void> _loadProbedMediaSources() async {
     final item = _item;
     if (item == null || !_hasPlaceholderSource(item.rawData)) return;
+    final id = item.mediaSources.first['Id'].toString();
+    if (!_askedVersions.add(id)) return;
+    _loadingVersions.add(id);
+    notifyListeners();
     try {
       final info = await _client.playbackApi.getPlaybackInfo(
         itemId,
@@ -1670,7 +1796,11 @@ class ItemDetailViewModel extends ChangeNotifier {
         rawData: _withProbedSources(current.rawData),
       );
       notifyListeners();
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _loadingVersions.remove(id);
+      notifyListeners();
+    }
   }
 
   /// Copies the series' audio and subtitle choice that Silo keeps into this
@@ -1702,6 +1832,9 @@ class ItemDetailViewModel extends ChangeNotifier {
     }
 
     unawaited(forActions(_loadProbedMediaSources()));
+    if (!versionStreamsOnRequest) {
+      unawaited(forActions(loadVersionStreams()));
+    }
     // Deliberately outside the Future.wait below, so a slow Seerr server never
     // holds up library content that is already here.
     unawaited(forActions(_loadSeerrOverlay()));

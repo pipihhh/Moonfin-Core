@@ -160,10 +160,15 @@ void main() {
 
   tearDown(() => GetIt.instance.reset());
 
+  int? audioPick;
+
   Future<DetailActionButtonsState> open(
     WidgetTester tester,
-    AggregatedItem item,
-  ) async {
+    AggregatedItem item, {
+    List<AggregatedItem> others = const [],
+    bool loading = false,
+  }) async {
+    audioPick = null;
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -174,7 +179,12 @@ void main() {
     when(() => vm.supportsPersonalRating).thenReturn(false);
     when(() => vm.searchesYouTubeForTrailer).thenReturn(false);
     when(() => vm.features).thenReturn(const []);
-    when(() => vm.episodes).thenReturn([item]);
+    when(() => vm.episodes).thenReturn([item, ...others]);
+    when(() => vm.isLoadingVersion(any())).thenReturn(loading);
+    when(() => vm.selectedAudioIndex).thenAnswer((_) => audioPick);
+    when(() => vm.selectedAudioIndex = any()).thenAnswer((call) {
+      return audioPick = call.positionalArguments.first as int?;
+    });
 
     final router = GoRouter(
       routes: [
@@ -323,5 +333,105 @@ void main() {
       'Japanese',
       'English subtitles',
     ));
+  });
+
+  // The other copy of the show has series ids of its own, and it's the one the
+  // next episodes are listed under.
+  testWidgets('an audio track picked here is remembered for the show, under '
+      'each of its ids', (tester) async {
+    const inPlayer = SeriesTrackPreference(language: 'eng', title: 'English');
+    for (final id in ['series-1', 'series-2', 'series-3']) {
+      await prefs.setSeriesAudioPreference(id, inPlayer);
+    }
+    AggregatedItem listed(String series, String name) => AggregatedItem(
+      id: 'of-$series',
+      serverId: 'server-1',
+      rawData: {
+        'Id': 'of-$series',
+        'Type': 'Episode',
+        'SeriesId': series,
+        'SeriesName': name,
+      },
+    );
+    final state = await open(
+      tester,
+      AggregatedItem(
+        id: 'episode-1',
+        serverId: 'server-1',
+        rawData: {..._episode().rawData, 'SeriesName': 'A Show'},
+      ),
+      others: [listed('series-2', 'A Show'), listed('series-3', 'Another')],
+    );
+    state.openTrackPicker(DetailButton.audio);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Japanese').last);
+    await tester.pumpAndSettle();
+
+    expect(audioPick, 2);
+    String of(String id) => prefs.getSeriesAudioPreference(id).language;
+    expect([of('series-1'), of('series-2'), of('series-3')], [
+      'jpn',
+      'jpn',
+      'eng',
+    ]);
+  });
+
+  group('the track rows', () {
+    AggregatedItem withStreams(List<Map<String, dynamic>> streams) =>
+        AggregatedItem(
+          id: 'episode-1',
+          serverId: 'server-1',
+          rawData: {
+            ..._episode().rawData,
+            'MediaSources': [
+              {'Id': 'a', 'Name': 'A', 'MediaStreams': streams},
+              {'Id': 'b', 'Name': 'B'},
+            ],
+          },
+        );
+
+    Future<List<(DetailButton, String, bool)>> rows(
+      WidgetTester tester,
+      AggregatedItem item, {
+      bool loading = false,
+    }) async {
+      final state = await open(tester, item, loading: loading);
+      return [
+        for (final c in state.trackChoices(
+          AppLocalizations.of(state.context),
+        ))
+          (c.kind, c.current, c.opens),
+      ];
+    }
+
+    testWidgets('say so while the tracks are on their way', (tester) async {
+      expect(await rows(tester, withStreams(const []), loading: true), [
+        (DetailButton.audio, 'Loading…', false),
+        (DetailButton.subtitles, 'Loading…', false),
+        (DetailButton.version, 'A', true),
+      ]);
+    });
+
+    testWidgets('leave out tracks nothing is known of', (tester) async {
+      expect(await rows(tester, withStreams(const [])), [
+        (DetailButton.version, 'A', true),
+      ]);
+    });
+
+    testWidgets('name the one audio track without a picker', (tester) async {
+      const one = [
+        {'Type': 'Audio', 'Index': 1, 'DisplayTitle': 'English'},
+      ];
+      final item = withStreams(one);
+      expect(await rows(tester, item), [
+        (DetailButton.audio, 'English', false),
+        (DetailButton.version, 'A', true),
+      ]);
+      tester
+          .state<DetailActionButtonsState>(find.byType(DetailActionButtons))
+          .openTrackPicker(DetailButton.audio);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 - English'), findsNothing);
+    });
   });
 }

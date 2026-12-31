@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import 'package:moonfin/util/season_queue_context.dart';
 
 import '../../../../../data/models/aggregated_item.dart';
 import '../../../../../data/viewmodels/item_detail_view_model.dart';
@@ -11,7 +9,6 @@ import '../../../../../l10n/app_localizations.dart';
 import '../../../../../preference/user_preferences.dart';
 import '../../../../../util/artwork_request_size.dart';
 import '../../../../../util/overview_text.dart';
-import '../../../../navigation/destinations.dart';
 import '../../../../widgets/focus/context_menu_sheet.dart';
 import '../../../../widgets/focus/hub_focus_memory.dart';
 import '../../../../../util/focus/scroll_utils.dart';
@@ -25,6 +22,7 @@ import '../../../../widgets/sliding_pill_tabs.dart';
 import '../../detail_episode_images.dart';
 import '../../detail_layout_metrics.dart';
 import '../../open_season_page.dart';
+import '../../episode_queue.dart';
 import '../../play_item_on_screen.dart';
 import 'minimalist_episode_card.dart';
 import 'minimalist_rail_insets.dart';
@@ -203,7 +201,7 @@ class _MinimalistEpisodesSectionState extends State<MinimalistEpisodesSection> {
     if (_startedOnEpisode || start == null) return;
     // Next up can arrive after the viewer has picked a season of their own.
     if (!_isEpisode && _selectedSeason != null) return;
-    final current = episodes.indexWhere((e) => e.id == start.id);
+    final current = episodeIndexIn(episodes, start);
     // Not in this list yet, while the series' episodes are still arriving.
     if (current < 0) return;
     _startedOnEpisode = true;
@@ -222,22 +220,18 @@ class _MinimalistEpisodesSectionState extends State<MinimalistEpisodesSection> {
     showContextMenu(context, episode, onChanged: () => setState(() {}));
   }
 
-  // From an episode the one picked takes its page, so Back leaves the run of
-  // episodes in one press.
   void _openEpisode(BuildContext context, AggregatedItem episode) {
-    if (episode.id == _vm.item?.id) {
+    final item = _vm.item;
+    if (_isEpisode && isSameEpisode(episode, item!)) {
       playItemOnScreen(context);
       return;
     }
-    final location = Destinations.item(
-      episode.id,
-      serverId: episode.serverId,
-      seasonContext: seasonContextParam(
-        contextSeasonId: _isSeason ? _vm.item?.id : null,
-        episodeSeasonId: episode.seasonId,
-      ),
+    openEpisodePage(
+      context,
+      episode,
+      from: item,
+      contextSeasonId: _vm.effectiveSeasonId,
     );
-    _isEpisode ? context.pushReplacement(location) : context.push(location);
   }
 
   /// Whether the cards want their descriptions, before any ceiling has a say.

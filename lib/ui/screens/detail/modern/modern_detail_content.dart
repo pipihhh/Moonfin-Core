@@ -31,6 +31,8 @@ import '../../../../util/direct_play_reasons_formatter.dart';
 import '../../../../util/episode_labels.dart';
 import '../../../../util/episode_playability.dart';
 import '../../../../util/item_watch_state.dart';
+import '../episode_queue.dart';
+import '../open_season_page.dart';
 import '../../../../util/media_source_summary.dart';
 import '../../../../util/overview_text.dart';
 import '../../../../util/playback_time_label.dart';
@@ -1381,12 +1383,7 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
                 seerrOnlyVm,
                 season.indexNumber ?? 0,
               )
-            : context.push(
-                Destinations.item(
-                  season.id,
-                  serverId: season.serverId,
-                ),
-              ),
+            : openSeasonItem(context, season, from: _vm.item),
       );
     }
     final seasonLabelStyle = textTheme.labelMedium?.copyWith(
@@ -1500,12 +1497,12 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
                 imageApi: _vm.imageApi,
                 onChanged: () => _vm.load(),
                 isActive: _vm.episodes[i].id == activeId,
-                isOnScreen: _vm.episodes[i].id == item.id,
+                isOnScreen: isSameEpisode(_vm.episodes[i], item),
                 contextSeasonId: _vm.effectiveSeasonId,
-                replacePage: item.type == 'Episode',
+                pageItem: item,
                 focusNode: i == 0
                     ? _episodesFirstFocusNode
-                    : _vm.episodes[i].id == item.id
+                    : isSameEpisode(_vm.episodes[i], item)
                         ? _episodesCurrentFocusNode
                         : null,
                 onKeyEvent: i == 0
@@ -1669,6 +1666,7 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
                     imageApi: _vm.imageApi,
                     onChanged: () => _vm.load(),
                     isActive: isNextUp,
+                    pageItem: _vm.item,
                   ),
                 );
               }).toList(),
@@ -4786,9 +4784,7 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
           episode.indexNumber ?? 1,
         );
       } else if (!seasonAllUnwatched) {
-        try {
-          episode = _vm.episodes.firstWhere((e) => !e.isPlayed);
-        } catch (_) {}
+        episode = episodeToCarryOn(_vm.episodes);
       }
     } else if (item.type == 'BoxSet') {
       episode = _vm.nextUp;
@@ -4801,9 +4797,8 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
     } else {
       episode = _vm.nextUp;
       if (episode == null && _vm.seriesEpisodes.isNotEmpty) {
-        try {
-          episode = _vm.seriesEpisodes.firstWhere((e) => !e.isPlayed);
-        } catch (_) {
+        episode = episodeToCarryOn(_vm.seriesEpisodes);
+        if (episode == null) {
           episode =
               latestRewatch(
                 _vm.seriesEpisodes.where(isEligibleNextEpisodeCandidate),
@@ -4857,23 +4852,13 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
             (targetEpisode.playedPercentage ?? 0) > 0;
         // On a season, follow the list as displayed so playback carries on
         // through the season instead of stopping after this one item.
-        var queue = <AggregatedItem>[targetEpisode];
-        var startIndex = 0;
-        if (item.type == 'Season') {
-          final playable = _vm.episodes
-              .where(
-                (e) =>
-                    e.id == targetEpisode.id ||
-                    isEligibleNextEpisodeCandidate(e),
-              )
-              .toList();
-          final at = playable.indexWhere((e) => e.id == targetEpisode.id);
-          if (at >= 0) {
-            queue = playable;
-            startIndex = at;
-          }
-        }
-        await launchPlayerWhilePreparing(
+        final (:queue, index: startIndex) = queueStartingAt([
+          if (item.type == 'Season')
+            for (final e in _vm.episodes)
+              if (e.id == targetEpisode.id || isEligibleNextEpisodeCandidate(e))
+                e,
+        ], targetEpisode);
+        final played = await launchPlayerWhilePreparing(
           context,
           manager: manager,
           destination: Destinations.videoPlayer,
@@ -4891,6 +4876,9 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
             return true;
           },
         );
+        if (played && mounted) {
+          followLastPlayed(this.context, _vm, manager.lastPlayedItem);
+        }
       },
     );
   }

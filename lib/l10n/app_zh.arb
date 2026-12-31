@@ -21653,6 +21653,10 @@
             }
         }
     },
+    "loadingTracks": "正在加载…",
+    "@loadingTracks": {
+        "description": "Stands in for the audio or subtitle track on a details page while the picked version's tracks are fetched"
+    },
     "openSettings": "打开设置",
     "@openSettings": {
         "description": "Button that opens a system settings screen"

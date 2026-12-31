@@ -20,6 +20,33 @@ bool isPrerollQueueItem(AggregatedItem item) =>
 bool _isEpisode(AggregatedItem item) =>
     item.type?.trim().toLowerCase() == 'episode';
 
+bool _same(String? a, String? b) => a != null && a.isNotEmpty && a == b;
+
+/// Whether [a] and [b], each a show, a season or an episode, are of one show.
+/// A server can hold a show twice, one copy per version, with ids of their
+/// own and the same name.
+bool isSameShow(AggregatedItem a, AggregatedItem b) {
+  String? idOf(AggregatedItem i) => i.type == 'Series' ? i.id : i.seriesId;
+  String? nameOf(AggregatedItem i) =>
+      i.type == 'Series' ? i.name : i.seriesName;
+  return a.serverId == b.serverId &&
+      (_same(idOf(a), idOf(b)) || _same(nameOf(a), nameOf(b)));
+}
+
+/// Whether [a] and [b], each a season or an episode, are of one season. The
+/// copies of a show give a season several ids, so its number counts and the
+/// ids only when a number is missing.
+bool isSameSeason(AggregatedItem a, AggregatedItem b) {
+  if (!isSameShow(a, b)) return false;
+  int? numberOf(AggregatedItem i) =>
+      i.type == 'Season' ? i.indexNumber : i.parentIndexNumber;
+  final aNumber = numberOf(a);
+  final bNumber = numberOf(b);
+  if (aNumber != null && bNumber != null) return aNumber == bNumber;
+  String? idOf(AggregatedItem i) => i.type == 'Season' ? i.id : i.seasonId;
+  return _same(idOf(a), idOf(b));
+}
+
 /// The `seasonContext` a link should carry: nothing when the season is the
 /// episode's own, since that is what the item already resolves to.
 String? seasonContextParam({
@@ -48,12 +75,13 @@ String? seasonContextParam({
   return null;
 }
 
-/// Whether every item is an episode of this one season. Specials count as
+/// Whether every item is an episode of this one season of the show [playing]
+/// is of, whichever copy of the show it comes from. Specials count as
 /// members wherever they are inlined, so a queue of [S2E1 … S2E13, special]
 /// still reads as season 2 and can roll over into season 3.
 bool isSeasonScopedEpisodeQueue(
   List<AggregatedItem> queueItems, {
-  required String seriesId,
+  required AggregatedItem playing,
   required String seasonId,
   required int seasonNumber,
 }) {
@@ -64,16 +92,13 @@ bool isSeasonScopedEpisodeQueue(
     if (isPrerollQueueItem(item)) continue;
     if (!_isEpisode(item)) return false;
     sawEpisode = true;
-    if (item.seriesId != seriesId) return false;
+    if (!isSameShow(item, playing)) return false;
     if (isSpecialEpisode(item)) continue;
 
-    final itemSeasonId = item.seasonId;
-    if (itemSeasonId != null && itemSeasonId.isNotEmpty) {
-      if (itemSeasonId != seasonId) return false;
-      continue;
+    final number = item.parentIndexNumber;
+    if (number != null ? number != seasonNumber : item.seasonId != seasonId) {
+      return false;
     }
-
-    if (item.parentIndexNumber != seasonNumber) return false;
   }
 
   return sawEpisode;

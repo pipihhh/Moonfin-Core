@@ -1345,7 +1345,6 @@ class _DetailContentState extends State<_DetailContent> {
     required AggregatedItem? episode,
     required String title,
     required FocusNode node,
-    bool replacePage = false,
   }) {
     if (episode == null || !_visibility.shows(DetailSection.upNext)) {
       return null;
@@ -1367,7 +1366,7 @@ class _DetailContentState extends State<_DetailContent> {
             episode: episode,
             imageApi: viewModel.imageApi,
             contextSeasonId: viewModel.effectiveSeasonId,
-            replacePage: replacePage,
+            pageItem: viewModel.item,
             focusNode: node,
             onKeyEvent: (event) {
               if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
@@ -1571,6 +1570,7 @@ class _DetailContentState extends State<_DetailContent> {
               seasons: viewModel.seasons,
               seerrSeasonStatus: seerrItemSeasonStatus(viewModel),
               onSeasonTap: _seerrSeasonTap(),
+              pageItem: item,
               imageApi: viewModel.imageApi,
               prefs: prefs,
               onItemLongPress: _showItemContextMenu,
@@ -1646,6 +1646,7 @@ class _DetailContentState extends State<_DetailContent> {
               imageApi: viewModel.imageApi,
               onChanged: () => viewModel.load(),
               isActive: viewModel.nextUp?.id == ep.id,
+              pageItem: item,
               contextSeasonId: item.id,
             ),
           ),
@@ -1672,9 +1673,7 @@ class _DetailContentState extends State<_DetailContent> {
     final actionButtonsFocusNode =
         widget.initialFocusNode ?? _sectionFocusNode('detailActionButtons');
     final episodesFocusNode = _sectionFocusNode('detailEpisodeSeasonEpisodes');
-    final currentEpisodeIndex = viewModel.episodes.indexWhere(
-      (ep) => ep.id == item.id,
-    );
+    final currentEpisodeIndex = episodeIndexIn(viewModel.episodes, item);
     final nextEpisode =
         (currentEpisodeIndex >= 0 &&
             currentEpisodeIndex < viewModel.episodes.length - 1)
@@ -1704,7 +1703,6 @@ class _DetailContentState extends State<_DetailContent> {
         episode: nextEpisode,
         title: l10n.nextEpisode,
         node: _nextEpisodeFocusNode,
-        replacePage: true,
       ),
       if (viewModel.episodes.isNotEmpty &&
           _visibility.shows(DetailSection.moreEpisodes))
@@ -1715,7 +1713,7 @@ class _DetailContentState extends State<_DetailContent> {
             titleStyle: _rowTitleStyle(context),
             builder: (_, ctrl) => _EpisodesRow(
               episodes: viewModel.episodes,
-              currentEpisodeId: item.id,
+              pageItem: item,
               imageApi: viewModel.imageApi,
               onChanged: () => viewModel.load(),
               contextSeasonId: viewModel.effectiveSeasonId,

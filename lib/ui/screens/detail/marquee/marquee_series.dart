@@ -9,6 +9,7 @@ import '../../../../data/repositories/mdblist_repository.dart';
 import '../../../../data/repositories/tmdb_repository.dart';
 import '../../../../data/viewmodels/item_detail_view_model.dart';
 import 'marquee_loaders.dart';
+import '../episode_queue.dart';
 
 /// The seasons that get a tab: every one the server lists, except those it
 /// says have no episodes. A season with no count yet keeps its tab.
@@ -40,16 +41,7 @@ bool _matchesSeason(AggregatedItem episode, AggregatedItem season) {
 /// else the first one not watched, else (all watched) the first, which
 /// then reads "Replay".
 AggregatedItem? marqueeDefaultPick(List<AggregatedItem> episodes) {
-  if (episodes.isEmpty) return null;
-  for (final e in episodes) {
-    if (!e.isPlayed && (e.playbackPosition ?? Duration.zero) > Duration.zero) {
-      return e;
-    }
-  }
-  for (final e in episodes) {
-    if (!e.isPlayed) return e;
-  }
-  return episodes.first;
+  return episodeToCarryOn(episodes) ?? episodes.firstOrNull;
 }
 
 /// Where a season or episode page sends the series page it redirects to:
@@ -57,21 +49,40 @@ AggregatedItem? marqueeDefaultPick(List<AggregatedItem> episodes) {
 /// than in the route, so the router stays as it is. The series page takes
 /// it once, on its first build.
 abstract final class MarqueeOpenOn {
-  static ({String seriesId, String seasonId, String? episodeId})? _pending;
+  static ({
+    String seriesId,
+    String seasonId,
+    String? episodeId,
+    AggregatedItem? item,
+  })?
+  _pending;
 
   static void set({
     required String seriesId,
     required String seasonId,
     String? episodeId,
-  }) =>
-      _pending = (seriesId: seriesId, seasonId: seasonId, episodeId: episodeId);
+    AggregatedItem? item,
+  }) => _pending = (
+    seriesId: seriesId,
+    seasonId: seasonId,
+    episodeId: episodeId,
+    item: item,
+  );
 
-  /// The season and episode waiting for [seriesId], cleared once read.
-  static ({String seasonId, String? episodeId})? take(String seriesId) {
+  /// The season and episode waiting for [seriesId], cleared once read, with
+  /// the item they came from, whose numbers find them when the show lists them
+  /// under other ids.
+  static ({String seasonId, String? episodeId, AggregatedItem? item})? take(
+    String seriesId,
+  ) {
     final pending = _pending;
     if (pending == null || pending.seriesId != seriesId) return null;
     _pending = null;
-    return (seasonId: pending.seasonId, episodeId: pending.episodeId);
+    return (
+      seasonId: pending.seasonId,
+      episodeId: pending.episodeId,
+      item: pending.item,
+    );
   }
 
   @visibleForTesting
@@ -115,6 +126,7 @@ class MarqueeItemModels {
         mdbListRepository: GetIt.instance<MdbListRepository>(),
         tmdbRepository: GetIt.instance<TmdbRepository>(),
         cardItem: episode,
+        versionStreamsOnRequest: true,
       );
       void listener() => onChanged(vm);
       _listeners[episode.id] = listener;

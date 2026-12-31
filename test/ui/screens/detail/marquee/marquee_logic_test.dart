@@ -336,7 +336,11 @@ void main() {
     test('the season to open is handed over once, to its own show', () {
       MarqueeOpenOn.set(seriesId: 'show', seasonId: 'S2', episodeId: 'e');
       expect(MarqueeOpenOn.take('other'), isNull);
-      expect(MarqueeOpenOn.take('show'), (seasonId: 'S2', episodeId: 'e'));
+      expect(MarqueeOpenOn.take('show'), (
+        seasonId: 'S2',
+        episodeId: 'e',
+        item: null,
+      ));
       expect(MarqueeOpenOn.take('show'), isNull);
     });
   });

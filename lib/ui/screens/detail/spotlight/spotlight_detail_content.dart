@@ -46,7 +46,10 @@ import '../item_detail_screen.dart'
         playDetailTracks,
         selectedMediaSourceForItem;
 import '../modern/modern_detail_content.dart' show modernMetadataLine;
+import '../../../../util/season_queue_context.dart';
 import '../play_item_on_screen.dart';
+import '../episode_queue.dart';
+import '../open_season_page.dart';
 import 'spotlight_cards.dart';
 import 'spotlight_images.dart';
 import 'spotlight_landscape_layout.dart';
@@ -322,7 +325,10 @@ class _SpotlightDetailContentState extends State<SpotlightDetailContent> {
     return SpotlightCardActions(
       openItem: (entry) => _closeModalThen(() {
         final seerr = _vm.seerr;
-        if (item.type == 'Episode' && entry.id == item.id) {
+        if (item.type == 'Episode' &&
+            entry.type == 'Episode' &&
+            isSameShow(item, entry) &&
+            isSameEpisode(item, entry)) {
           playItemOnScreen(context);
         } else if (entry.type == 'Season' &&
             entry.serverId == 'seerr' &&
@@ -342,18 +348,24 @@ class _SpotlightDetailContentState extends State<SpotlightDetailContent> {
               title: entry.name,
             ),
           );
-        } else {
-          final location = Destinations.itemOrPhoto(
-            entry.id,
-            serverId: entry.serverId,
-            type: entry.type,
-            channelId: entry.channelId,
+        } else if (entry.type == 'Season') {
+          openSeasonItem(context, entry, from: item);
+        } else if (entry.type == 'Episode') {
+          openEpisodePage(
+            context,
+            entry,
+            from: item,
+            contextSeasonId: _vm.effectiveSeasonId,
           );
-          // One episode to the next takes this page's place, so Back leaves
-          // the run of episodes in one press.
-          item.type == 'Episode' && entry.type == 'Episode'
-              ? context.pushReplacement(location)
-              : context.push(location);
+        } else {
+          context.push(
+            Destinations.itemOrPhoto(
+              entry.id,
+              serverId: entry.serverId,
+              type: entry.type,
+              channelId: entry.channelId,
+            ),
+          );
         }
       }),
       openPerson: (personId) => _closeModalThen(() {

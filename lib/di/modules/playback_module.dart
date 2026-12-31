@@ -365,7 +365,8 @@ Future<String?> _resolveNextSeasonId({
   return bestSeasonId;
 }
 
-Future<List<dynamic>> _nextSeasonItemsProvider(
+@visibleForTesting
+Future<List<dynamic>> nextSeasonItemsProvider(
   dynamic completedItem,
   List<dynamic> queueItems,
   int _,
@@ -395,7 +396,7 @@ Future<List<dynamic>> _nextSeasonItemsProvider(
 
   if (!isSeasonScopedEpisodeQueue(
     episodeQueue,
-    seriesId: seriesId,
+    playing: completedItem,
     seasonId: seasonId,
     seasonNumber: seasonNumber,
   )) {
@@ -790,7 +791,7 @@ void registerPlaybackModule() {
   );
 
   manager.setExternalPlaybackDecider(ExternalPlayerPolicy.coversQueue);
-  manager.setNextSeasonItemsProvider(_nextSeasonItemsProvider);
+  manager.setNextSeasonItemsProvider(nextSeasonItemsProvider);
   manager.setResolverConfigurator(_ensureResolverForItem);
   final audioArbiter = PlaybackArbiter();
   _getIt.registerSingleton<PlaybackArbiter>(audioArbiter);

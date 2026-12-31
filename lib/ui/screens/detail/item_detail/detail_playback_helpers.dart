@@ -7,7 +7,11 @@ class DetailTrackChoice {
   final DetailButton kind;
   final String current;
 
-  const DetailTrackChoice(this.kind, this.current);
+  /// False for an entry that only informs: the one audio track there is, or
+  /// tracks still on their way.
+  final bool opens;
+
+  const DetailTrackChoice(this.kind, this.current, {this.opens = true});
 }
 
 Map<String, dynamic>? selectedMediaSourceForItem(
@@ -33,17 +37,7 @@ List<Map<String, dynamic>> mediaStreamsForItem(
   AggregatedItem item,
   Map<String, dynamic>? mediaSource,
 ) {
-  final rawStreams = mediaSource?['MediaStreams'];
-  if (rawStreams is List) {
-    final parsed = rawStreams
-        .whereType<Map>()
-        .map((e) => e.cast<String, dynamic>())
-        .toList(growable: false);
-    if (parsed.isNotEmpty) {
-      return parsed;
-    }
-  }
-  return item.mediaStreams;
+  return versionStreams(item, mediaSource);
 }
 
 bool _allowDolbyVisionProfile7ElDirectPlay(UserPreferences prefs) {
@@ -254,7 +248,7 @@ Future<void> playDetailFromChapter(
   final audioStreamIndex = picks ? viewModel.selectedAudioIndex : null;
   final subtitleStreamIndex = picks ? viewModel.selectedSubtitleIndex : null;
   final manager = GetIt.instance<PlaybackManager>();
-  await launchPlayerWhilePreparing(
+  final played = await launchPlayerWhilePreparing(
     context,
     manager: manager,
     destination: Destinations.videoPlayer,
@@ -286,6 +280,9 @@ Future<void> playDetailFromChapter(
       );
     },
   );
+  if (played && context.mounted) {
+    followLastPlayed(context, viewModel, manager.lastPlayedItem);
+  }
 }
 
 /// A started video resumes unless [fromStart] is set.
@@ -583,29 +580,37 @@ String? codecFromStreams(
 ) {
   final streams = mediaStreamsForItem(item, selectedMediaSource);
   final badges = <String>[];
-  final res = resolutionFromStreams(streams) ?? item.videoResolution;
+  // What the item says of itself is its first version's, so it only stands in
+  // for that one.
+  final own =
+      selectedMediaSource == null ||
+      selectedMediaSource['Id'] == item.mediaSources.firstOrNull?['Id'];
+  final res =
+      resolutionFromStreams(streams) ?? (own ? item.videoResolution : null);
   if (res != null) badges.add(res);
   var hdr = hdrBadgesFromStreams(streams);
-  // The item's own streams are its first version's, so they only stand in for
-  // that one.
   if (hdr.isEmpty &&
       selectedMediaSource?['Id'] == item.mediaSources.firstOrNull?['Id']) {
     hdr = hdrBadgesFromStreams(item.mediaStreams);
   }
   badges.addAll(hdr);
   final vcodec =
-      codecFromStreams(streams, 'Video') ?? item.videoCodec?.toUpperCase();
+      codecFromStreams(streams, 'Video') ??
+      (own ? item.videoCodec?.toUpperCase() : null);
   if (vcodec != null) badges.add(vcodec);
   final acodec =
       audioLabelFromStreams(streams) ??
-      audioLabelFromProfileCodec(item.audioProfile, item.audioCodec);
+      (own
+          ? audioLabelFromProfileCodec(item.audioProfile, item.audioCodec)
+          : null);
   if (acodec != null) badges.add(acodec);
-  final layout = channelLayoutFromStreams(streams) ?? item.channelLayout;
+  final layout =
+      channelLayoutFromStreams(streams) ?? (own ? item.channelLayout : null);
   if (layout != null) badges.add(layout);
 
   final sizeBytes =
       selectedMediaSource?['Size'] as int? ??
-      (item.mediaSources.isNotEmpty
+      (own && item.mediaSources.isNotEmpty
           ? item.mediaSources.first['Size'] as int?
           : null);
   String? formattedSize;

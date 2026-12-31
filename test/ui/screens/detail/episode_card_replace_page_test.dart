@@ -27,7 +27,7 @@ void main() {
   // Home opens episode 1, whose page lists episode 2, then picks it and presses Back.
   Future<void> pickNextThenGoBack(
     WidgetTester tester, {
-    required bool replacePage,
+    required String pageType,
   }) async {
     final router = GoRouter(
       routes: [
@@ -46,10 +46,15 @@ void main() {
                       'Id': 'episode-2',
                       'Name': 'Episode 2',
                       'Type': 'Episode',
+                      'SeriesId': 'show',
                     },
                   ),
                   imageApi: MockImageApi(),
-                  replacePage: replacePage,
+                  pageItem: AggregatedItem(
+                    id: 'page',
+                    serverId: 'server-1',
+                    rawData: {'Type': pageType, 'SeriesId': 'show'},
+                  ),
                 ),
               ],
             ),
@@ -80,14 +85,14 @@ void main() {
   testWidgets('an episode picked from an episode page takes its place', (
     tester,
   ) async {
-    await pickNextThenGoBack(tester, replacePage: true);
+    await pickNextThenGoBack(tester, pageType: 'Episode');
     expect(find.text('home'), findsOneWidget);
   });
 
   testWidgets('an episode picked from any other page stacks on it', (
     tester,
   ) async {
-    await pickNextThenGoBack(tester, replacePage: false);
+    await pickNextThenGoBack(tester, pageType: 'Season');
     expect(find.text('page episode-1'), findsOneWidget);
   });
 
@@ -110,7 +115,6 @@ void main() {
               },
             ),
             imageApi: MockImageApi(),
-            replacePage: true,
             isOnScreen: true,
           ),
         ),

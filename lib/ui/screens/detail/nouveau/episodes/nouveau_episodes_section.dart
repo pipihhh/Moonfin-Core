@@ -1,8 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import 'package:moonfin/util/season_queue_context.dart';
 
 import '../../../../../data/models/aggregated_item.dart';
 import '../../../../../data/viewmodels/item_detail_view_model.dart';
@@ -13,7 +11,6 @@ import '../../../../../util/focus/scroll_utils.dart';
 import '../../../../../util/item_watch_state.dart';
 import '../../../../../util/overview_text.dart';
 import '../../../../../util/platform_detection.dart';
-import '../../../../navigation/destinations.dart';
 import '../../../../widgets/focus/context_menu_sheet.dart';
 import '../../../../widgets/focus/hub_focus_memory.dart';
 import '../../../../widgets/focus/locked_focus_row.dart';
@@ -25,6 +22,7 @@ import '../../../../widgets/seerr/seerr_status_dot.dart';
 import '../../detail_layout_metrics.dart';
 import '../../item_detail_screen.dart';
 import '../../open_season_page.dart';
+import '../../episode_queue.dart';
 import '../discovery/nouveau_discovery_rail.dart';
 import '../shared/nouveau_landscape_media_card.dart';
 import '../shared/nouveau_poster_card.dart';
@@ -227,11 +225,11 @@ class NouveauEpisodesSectionState extends State<NouveauEpisodesSection> {
     if (initialIndex == null) {
       // An episode's page opens the rail on itself, anything else on next up.
       final onScreen = _vm.item?.type == 'Episode'
-          ? episodes.indexWhere((episode) => episode.id == _vm.item?.id)
+          ? episodeIndexIn(episodes, _vm.item)
           : -1;
       final nextUpIndex = nextUpEpisode == null
           ? 0
-          : episodes.indexWhere((episode) => episode.id == nextUpEpisode.id);
+          : episodeIndexIn(episodes, nextUpEpisode);
 
       initialIndex = onScreen >= 0
           ? onScreen
@@ -579,19 +577,16 @@ class NouveauEpisodesSectionState extends State<NouveauEpisodesSection> {
 
   void _openEpisodeDetails(BuildContext context, AggregatedItem episode) {
     // This episode's own page is already open, so it plays as its artwork does.
-    if (episode.id == _vm.item?.id) {
+    final item = _vm.item;
+    if (item?.type == 'Episode' && isSameEpisode(episode, item!)) {
       _playEpisode(context, episode);
       return;
     }
-    context.push(
-      Destinations.item(
-        episode.id,
-        serverId: episode.serverId,
-        seasonContext: seasonContextParam(
-          contextSeasonId: _isSeason ? _vm.item?.id : null,
-          episodeSeasonId: episode.seasonId,
-        ),
-      ),
+    openEpisodePage(
+      context,
+      episode,
+      from: item,
+      contextSeasonId: _vm.effectiveSeasonId,
     );
   }
 
@@ -856,7 +851,13 @@ class NouveauEpisodesSectionState extends State<NouveauEpisodesSection> {
     );
   }
 
-  void _playEpisode(BuildContext context, AggregatedItem episode) {
+  void _playEpisode(BuildContext context, AggregatedItem listed) {
+    // This page's own episode plays as itself, not as the entry the list may
+    // have for it, whose id can stand for another version.
+    final item = _vm.item;
+    final episode = item?.type == 'Episode' && isSameEpisode(listed, item!)
+        ? item
+        : listed;
     final actionButtons = widget.actionButtonsKey.currentState;
 
     if (actionButtons == null) {

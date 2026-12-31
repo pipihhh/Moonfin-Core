@@ -46,6 +46,7 @@ import '../minimalist/widgets/minimalist_episodes_section.dart'
     show minimalistEpisodeImageUrl;
 import '../item_detail_screen.dart';
 import '../open_season_page.dart';
+import '../episode_queue.dart';
 import '../play_item_on_screen.dart';
 import '../../../../util/original_title.dart';
 import '../detail_hold.dart';
@@ -532,8 +533,8 @@ class _FrostDetailContentState extends State<FrostDetailContent>
   /// The episode the viewer would carry on with, or this page's own.
   int _startEpisode() {
     final episodes = _episodes;
-    final wanted = _vm.item?.type == 'Episode' ? _vm.item?.id : _vm.nextUp?.id;
-    final index = episodes.indexWhere((episode) => episode.id == wanted);
+    final wanted = _vm.item?.type == 'Episode' ? _vm.item : _vm.nextUp;
+    final index = episodeIndexIn(episodes, wanted);
     return index < 0 ? 0 : index;
   }
 
@@ -793,11 +794,17 @@ class _FrostDetailContentState extends State<FrostDetailContent>
   }
 
   void _openEpisode(AggregatedItem episode) {
-    if (episode.id == _vm.item?.id) {
+    final item = _vm.item;
+    if (item?.type == 'Episode' && isSameEpisode(episode, item!)) {
       playItemOnScreen(context);
       return;
     }
-    context.push(Destinations.item(episode.id, serverId: episode.serverId));
+    openEpisodePage(
+      context,
+      episode,
+      from: item,
+      contextSeasonId: _vm.effectiveSeasonId,
+    );
   }
 
   void _requestSeason(AggregatedItem season) {
@@ -1803,8 +1810,10 @@ class _FrostDetailContentState extends State<FrostDetailContent>
                   style: TextStyle(color: _ink(0.72), fontSize: 16),
                 ),
               ),
-              const SizedBox(width: 8),
-              Icon(Icons.unfold_more, color: _muted, size: 14),
+              if (choice.opens) ...[
+                const SizedBox(width: 8),
+                Icon(Icons.unfold_more, color: _muted, size: 14),
+              ],
             ],
           ),
         ),
@@ -3081,8 +3090,11 @@ class _FrostDetailContentState extends State<FrostDetailContent>
               children: [
                 for (final (index, choice) in choices.indexed)
                   InkWell(
-                    onTap: () =>
-                        actionsKey.currentState?.openTrackPicker(choice.kind),
+                    onTap: choice.opens
+                        ? () => actionsKey.currentState?.openTrackPicker(
+                            choice.kind,
+                          )
+                        : null,
                     child: Padding(
                       padding: const EdgeInsets.only(left: 14),
                       child: Row(
@@ -3138,12 +3150,14 @@ class _FrostDetailContentState extends State<FrostDetailContent>
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
-                                  Icon(
-                                    Icons.unfold_more,
-                                    color: _ink(0.45),
-                                    size: 16,
-                                  ),
+                                  if (choice.opens) ...[
+                                    const SizedBox(width: 6),
+                                    Icon(
+                                      Icons.unfold_more,
+                                      color: _ink(0.45),
+                                      size: 16,
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

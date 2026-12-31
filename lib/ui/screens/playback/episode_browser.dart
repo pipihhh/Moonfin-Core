@@ -10,6 +10,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../util/episode_playability.dart';
 import '../../../util/season_queue_context.dart';
 import '../../../util/episode_labels.dart';
+import '../detail/episode_queue.dart';
 
 const _episodeFields = '$kSeasonQueueEpisodeFields,Overview,People';
 
@@ -101,12 +102,12 @@ class EpisodeBrowserController extends ChangeNotifier {
   /// Returns false for the episode that's already playing, or one that's no
   /// longer listed, since either only needs the browser closed.
   Future<bool> play(PlaybackManager manager, AggregatedItem episode) async {
-    if (episode.id == _playing.id) return false;
+    if (isSameEpisode(episode, _playing)) return false;
     final season = episodes ?? const <AggregatedItem>[];
-    final index = season.indexWhere((candidate) => candidate.id == episode.id);
-    if (index < 0) return false;
+    if (episodeIndexIn(season, episode) < 0) return false;
+    final (:queue, :index) = queueStartingAt(season, episode);
     await manager.playItems(
-      season,
+      queue,
       startIndex: index,
       startPosition: episode.playbackPosition ?? Duration.zero,
       carryTrackSelections: true,

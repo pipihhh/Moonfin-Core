@@ -19,6 +19,7 @@ import '../../../widgets/focus/focusable_wrapper.dart';
 import '../../../widgets/focus/hub_focus_memory.dart';
 import '../../../widgets/focus/locked_focus_row.dart';
 import '../../../widgets/kids/kids_pieces.dart';
+import '../episode_queue.dart';
 import '../../../widgets/logo_view.dart';
 import '../../../widgets/offline_aware_image.dart';
 import '../../../widgets/scroll_edge_arrows.dart';
@@ -99,13 +100,13 @@ class _KidsDetailContentState extends State<KidsDetailContent> {
       ? all
       : all.where((e) => e.parentIndexNumber == season).toList();
 
-  /// The episode Keep watching plays: the server's next up, or with nothing
-  /// part way through, the first one not watched yet, else the very first.
+  /// The episode Keep watching plays: the server's next up, else the one part
+  /// way through, the first not watched yet, or the very first.
   AggregatedItem? _upNext(List<AggregatedItem> all) {
     final next = _vm.nextUp;
     if (next != null) return next;
     final regular = all.where((e) => (e.parentIndexNumber ?? 0) > 0);
-    return regular.where((e) => !e.isPlayed).firstOrNull ?? regular.firstOrNull;
+    return episodeToCarryOn(regular) ?? regular.firstOrNull;
   }
 
   /// Opens the row on the episode up next, in its own season, and again each
@@ -113,7 +114,7 @@ class _KidsDetailContentState extends State<KidsDetailContent> {
   void _followUpNext(List<AggregatedItem> all, AggregatedItem? upNext) {
     if (upNext == null || upNext.id == _upNextShown) return;
     final season = upNext.parentIndexNumber;
-    final at = _episodesOf(all, season).indexWhere((e) => e.id == upNext.id);
+    final at = episodeIndexIn(_episodesOf(all, season), upNext);
     if (at < 0) return;
     _upNextShown = upNext.id;
     if (_railFocused) return;
@@ -147,14 +148,12 @@ class _KidsDetailContentState extends State<KidsDetailContent> {
   void _keepWatching() {
     final item = _vm.item;
     if (item == null) return;
-    final ws = watchStateOf(item);
     unawaited(
       _actions.currentState?.playItem(
         context,
         item,
-        resume: _isMovie
-            ? hasResumePosition(item)
-            : ws.hasProgress || ws.isFullyWatched,
+        // A show's own numbers don't tell of an episode part way through.
+        resume: !_isMovie || hasResumePosition(item),
       ),
     );
   }
