@@ -171,9 +171,9 @@ class PlaybackManager implements AudioOwnable {
   static const _defaultMediaReadyTimeout = Duration(seconds: 60);
   static const _onlineStartupReadyTimeout = Duration(seconds: 15);
 
-  /// How long the next item may wait on [versionSelector], which can ask the
-  /// server for its versions.
-  static const _versionSelectorTimeout = Duration(seconds: 5);
+  /// How long an item may wait on [startSelector], which can ask the server for
+  /// its versions.
+  static const _startSelectorTimeout = Duration(seconds: 5);
 
   PlayerBackend? _backend;
   MediaStreamResolver? _resolver;
@@ -229,16 +229,20 @@ class PlaybackManager implements AudioOwnable {
   int? Function(List<Map<String, dynamic>> subtitleStreams, List<Map<String, dynamic>> audioStreams, int? explicitIndex)? subtitleTrackSelector;
   int? Function(String itemId, List<Map<String, dynamic>> subtitleStreams)? secondarySubtitleTrackSelector;
 
-  /// Picks the version (a `MediaSource`) of the item about to play that is
-  /// most like the one that played before it, or null for the server's
-  /// default. Asked when the queue moves on, before the stream is resolved.
-  Future<Map<String, dynamic>?> Function(
+  /// What the item about to play starts with when nobody named a version for
+  /// it, or null for the server's default. Asked before the stream is resolved,
+  /// with the item the queue moved on from and its stream, if it did.
+  Future<StartChoice?> Function(
+    dynamic item, {
     dynamic previousItem,
-    StreamResolutionResult previousStream,
-    dynamic item,
-  )?
-  versionSelector;
+    StreamResolutionResult? previousStream,
+  })?
+  startSelector;
   Future<void> Function(String itemId, int streamIndex, Map<String, dynamic>? stream)? onSecondarySubtitleTrackSelected;
+
+  /// A queue item got the stream it plays. Called before the track callbacks
+  /// for it, whose numbers belong to the version named here.
+  void Function(dynamic item, StreamResolutionResult stream)? onStreamStarted;
   final QueueService queueService = QueueService();
   final PlayerState state = PlayerState();
   final Set<PlayerBackend> _retainedBackends = <PlayerBackend>{};
@@ -280,6 +284,10 @@ class PlaybackManager implements AudioOwnable {
   /// The last item that got a stream, and that stream, kept past its stop so
   /// the item after it can play the same version.
   ({dynamic item, StreamResolutionResult stream})? _lastVersion;
+
+  /// The picks carried onto an item, until it plays and they can be saved
+  /// along with its version.
+  ({String itemId, int? audio, int? subtitle})? _carriedTracks;
 
   String? _lastItemId;
   String? _lastExplicitAudioLanguage;
@@ -3212,6 +3220,7 @@ class PlaybackManager implements AudioOwnable {
     if (!carryTrackSelections) {
       _lastItemId = null;
       _lastVersion = null;
+      _carriedTracks = null;
       _lastExplicitAudioLanguage = null;
       _lastExplicitAudioIndex = null;
       _lastExplicitAudioTitle = null;
@@ -3287,6 +3296,13 @@ class PlaybackManager implements AudioOwnable {
     if (forceExternal || (externalDecider != null && externalDecider(items))) {
       _deferredStartPosition = startPosition;
       _deferPlaybackToExternalPlayer = true;
+      if (_mediaSourceId == null && pendingItem != null) {
+        final request = _replacementRequests;
+        final choice = await _startChoiceFor(pendingItem, null);
+        if (request != _replacementRequests) return;
+        _mediaSourceId = choice?.version?['Id']?.toString();
+        _useSavedTracks(_traceItemId(pendingItem), choice, movedOn: false);
+      }
       _setBringupState(const PlaybackBringupState.idle());
       return;
     }
@@ -3472,39 +3488,26 @@ class PlaybackManager implements AudioOwnable {
       ),
     );
 
-    // A version carried over from the item before, not a pick of the viewer's.
-    Map<String, dynamic>? carriedVersion;
+    // A version this session or an earlier one settled on, which the server
+    // isn't held to the way it is to a pick made for this start.
+    StartChoice? choice;
     var tracksListed = false;
     final movedOn = !appliedOverrides && changedItem;
+    final starting = _lastItemId != itemId;
+    if (_mediaSourceId == null) {
+      choice = await _startChoiceFor(item, movedOn ? _lastVersion : null);
+      if (sessionToken != _playbackSessionToken) return;
+      _mediaSourceId = choice?.version?['Id']?.toString();
+    }
+    final chosenVersion = choice?.version;
     if (movedOn) {
-      final previous = _lastVersion;
-      final selector = versionSelector;
-      // A group (SyncPlay, a watch party) decides what its members play.
-      if (previous != null &&
-          selector != null &&
-          _mediaSourceId == null &&
-          !hasTransportInterceptor) {
-        try {
-          carriedVersion = await selector(
-            previous.item,
-            previous.stream,
-            item,
-          ).timeout(_versionSelectorTimeout);
-        } catch (e) {
-          _diagnosticLogger?.call(
-            "Choosing the version failed, playing the server's default: $e",
-          );
-        }
-        if (sessionToken != _playbackSessionToken) return;
-        _mediaSourceId = carriedVersion?['Id']?.toString();
-      }
       tracksListed = _translateTrackSelectionsForNewItem(
         item,
-        carriedVersion == null
-            ? _extractMediaStreams(item)
-            : _extractMediaStreams(carriedVersion),
+        _extractMediaStreams(chosenVersion ?? item),
       );
     }
+    final saved = starting ? choice : null;
+    _useSavedTracks(itemId, saved, movedOn: movedOn);
     // Only now, so an item overtaken while its version was chosen counts as a
     // new one when it is asked for again.
     _lastItemId = itemId;
@@ -3733,10 +3736,13 @@ class PlaybackManager implements AudioOwnable {
     if (movedOn &&
         hasPick &&
         (!tracksListed ||
-            (resolution.mediaSourceId != carriedVersion?['Id']?.toString() &&
+            (resolution.mediaSourceId != chosenVersion?['Id']?.toString() &&
                 MediaStreamResolver.staticMediaSourceIds(item).length != 1))) {
       final asked = (_audioStreamIndex, _subtitleStreamIndex);
       _translateTrackSelectionsForNewItem(item, resolution.mediaStreams);
+      if (resolution.mediaSourceId == chosenVersion?['Id']?.toString()) {
+        _useSavedTracks(itemId, saved, movedOn: movedOn);
+      }
       tracksMoved = asked != (_audioStreamIndex, _subtitleStreamIndex);
     }
 
@@ -3749,7 +3755,7 @@ class PlaybackManager implements AudioOwnable {
     final requestedAudioIndex =
         _audioStreamIndex ?? resolution.selectedAudioStreamIndex;
     if ((_mediaSourceId == null ||
-            (carriedVersion != null && _audioStreamIndex == null)) &&
+            (chosenVersion != null && _audioStreamIndex == null)) &&
         requestedAudioIndex != null &&
         resolution.liveStreamId == null &&
         {requestedAudioIndex, resolution.selectedAudioStreamIndex}.any(
@@ -3989,6 +3995,13 @@ class PlaybackManager implements AudioOwnable {
     _lastPlaybackItem = item;
     _lastPlaybackResolution = resolution;
     _lastVersion = (item: item, stream: resolution);
+    onStreamStarted?.call(item, resolution);
+    final carried = _carriedTracks;
+    _carriedTracks = null;
+    if (carried != null && carried.itemId == itemId) {
+      onSubtitleTrackChanged?.call(itemId, carried.subtitle);
+      onAudioTrackChanged?.call(itemId, carried.audio);
+    }
     _mediaSourceId = resolution.mediaSourceId;
     _itemKnownDuration = _resolvedItemDuration(item, resolution.mediaSourceId);
 
@@ -6430,6 +6443,65 @@ class PlaybackManager implements AudioOwnable {
     );
   }
 
+  Future<StartChoice?> _startChoiceFor(
+    dynamic item,
+    ({dynamic item, StreamResolutionResult stream})? previous,
+  ) async {
+    final selector = startSelector;
+    // A group (SyncPlay, a watch party) decides what its members play.
+    if (selector == null || hasTransportInterceptor || _isPreroll(item)) {
+      return null;
+    }
+    try {
+      return await selector(
+        item,
+        previousItem: previous?.item,
+        previousStream: previous?.stream,
+      ).timeout(_startSelectorTimeout);
+    } catch (e) {
+      _diagnosticLogger?.call(
+        "Choosing the version failed, playing the server's default: $e",
+      );
+      return null;
+    }
+  }
+
+  /// Starts on the tracks saved for the item, where neither a pick for this
+  /// start nor one carried from the item before says otherwise.
+  void _useSavedTracks(
+    String itemId,
+    StartChoice? saved, {
+    required bool movedOn,
+  }) {
+    if (saved == null) return;
+    final audio = saved.audio;
+    if (audio != null &&
+        (movedOn
+            ? _lastExplicitAudioLanguage == null
+            : !_audioSelectionExplicit)) {
+      _audioStreamIndex = audio;
+      _audioSelectionExplicit = true;
+    }
+    final subtitle = saved.subtitle;
+    if (subtitle != null &&
+        (movedOn
+            ? _lastExplicitSubtitleEnabled == null
+            : !_subtitleSelectionExplicit)) {
+      _subtitleStreamIndex = subtitle;
+      _subtitleSelectionExplicit = true;
+    }
+    if (movedOn) _carryTracksTo(itemId);
+  }
+
+  void _carryTracksTo(String itemId) {
+    int? track(int? index) => index != null && index >= 0 ? index : null;
+    _carriedTracks = (
+      itemId: itemId,
+      audio: track(_audioStreamIndex),
+      subtitle: track(_subtitleStreamIndex),
+    );
+  }
+
   /// Moves the viewer's picks onto [newStreams], the tracks of the version of
   /// [item] about to play. False when none are listed to match against.
   bool _translateTrackSelectionsForNewItem(
@@ -6468,12 +6540,19 @@ class PlaybackManager implements AudioOwnable {
 
     final itemId = MediaStreamResolver.extractItemId(item);
     if (itemId.isNotEmpty) {
-      onSubtitleTrackChanged?.call(itemId, _subtitleStreamIndex != null && _subtitleStreamIndex! >= 0 ? _subtitleStreamIndex : null);
-      onAudioTrackChanged?.call(itemId, _audioStreamIndex != null && _audioStreamIndex! >= 0 ? _audioStreamIndex : null);
+      _carryTracksTo(itemId);
     }
     return true;
   }
 }
+
+/// What to start an item with: the version, as the item lists it, and the
+/// saved audio and subtitle numbers in it. Null for what nothing is known of.
+typedef StartChoice = ({
+  Map<String, dynamic>? version,
+  int? audio,
+  int? subtitle,
+});
 
 enum TransportAction { resume, pause, seek, stop, next, nextAsFinished, previous }
 

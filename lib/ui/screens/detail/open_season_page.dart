@@ -175,7 +175,7 @@ bool followLastPlayed(
   final onEpisode = item.type == 'Episode';
   if (!onEpisode && item.type != 'Season') return false;
   final sameShow = isSameShow(item, last);
-  if (last.id == item.id || (sameShow && isSameEpisode(item, last))) {
+  if (last.id == item.id || (sameShow && isEntryOf(vm.episodes, last, item))) {
     return false;
   }
   // A special's own season is Specials, which is never the season the viewer
@@ -221,7 +221,7 @@ bool followLastPlayed(
 bool _lists(ItemDetailViewModel season, AggregatedItem episode) {
   final item = season.item;
   return (item != null && isSameSeason(item, episode)) ||
-      season.episodes.any((e) => isSameEpisode(e, episode));
+      episodeIndexIn(season.episodes, episode) >= 0;
 }
 
 typedef _ShowPage = ({RouteMatch match, ItemDetailViewModel? vm});

@@ -14,12 +14,16 @@ import '../models/series_track_preference.dart';
 /// through. A device choice in the same language is kept as it is, since it
 /// also knows which of several same-language tracks was picked.
 ///
+/// The server is asked about [seriesId]. The device keeps the choice under
+/// [memoryId], which other copies of the show can share.
+///
 /// Answers whether anything changed. Failures change nothing.
 Future<bool> syncSeriesTrackChoices(
   MediaServerClient client,
   String seriesId,
-  UserPreferences prefs,
-) async {
+  UserPreferences prefs, {
+  String? memoryId,
+}) async {
   if (seriesId.isEmpty) return false;
   SeriesTrackChoice? audio;
   SeriesTrackChoice? subtitle;
@@ -34,17 +38,18 @@ Future<bool> syncSeriesTrackChoices(
   } catch (_) {
     return false;
   }
+  final showId = memoryId ?? seriesId;
   var changed = false;
   final audioPref = _preference(audio);
   if (audioPref != null &&
-      _differs(prefs.getSeriesAudioPreference(seriesId), audioPref)) {
-    await prefs.setSeriesAudioPreference(seriesId, audioPref);
+      _differs(prefs.getSeriesAudioPreference(showId), audioPref)) {
+    await prefs.setSeriesAudioPreference(showId, audioPref);
     changed = true;
   }
   final subtitlePref = _preference(subtitle);
   if (subtitlePref != null &&
-      _differs(prefs.getSeriesSubtitlePreference(seriesId), subtitlePref)) {
-    await prefs.setSeriesSubtitlePreference(seriesId, subtitlePref);
+      _differs(prefs.getSeriesSubtitlePreference(showId), subtitlePref)) {
+    await prefs.setSeriesSubtitlePreference(showId, subtitlePref);
     changed = true;
   }
   return changed;

@@ -128,7 +128,7 @@ void main() {
     expect(
       isSeasonScopedEpisodeQueue(
         queue,
-        seriesId: _series,
+        playing: queue.first,
         seasonId: _s1,
         seasonNumber: 1,
       ),

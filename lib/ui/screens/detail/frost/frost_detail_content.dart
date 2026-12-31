@@ -795,7 +795,7 @@ class _FrostDetailContentState extends State<FrostDetailContent>
 
   void _openEpisode(AggregatedItem episode) {
     final item = _vm.item;
-    if (item?.type == 'Episode' && isSameEpisode(episode, item!)) {
+    if (item?.type == 'Episode' && isEntryOf(_vm.episodes, episode, item)) {
       playItemOnScreen(context);
       return;
     }

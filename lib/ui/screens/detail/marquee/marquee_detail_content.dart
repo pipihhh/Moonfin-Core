@@ -152,7 +152,7 @@ class _MarqueeDetailContentState extends State<MarqueeDetailContent>
   final _rowKeys = <String, GlobalKey<DetailActionButtonsState>>{};
 
   /// The version picked for [id], or the one its Resume belongs to.
-  String? _sourceOf(String id) => _models?.peek(id)?.pickedMediaSourceId;
+  String? _sourceOf(String id) => _models?.peek(id)?.shownVersionId;
 
   /// The strip's item last frame, to put focus back on Play when the strip
   /// changes under it.

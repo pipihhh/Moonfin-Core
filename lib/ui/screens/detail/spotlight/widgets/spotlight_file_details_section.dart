@@ -95,7 +95,7 @@ class _SpotlightFileDetailsSectionState
 
       final effectiveAudio = highlightedAudioIndex(
         audioStreams: audioStreams,
-        seriesId: widget.item.seriesId,
+        item: widget.item,
         serverAudioIndex: widget.mediaSource['DefaultAudioStreamIndex'],
         originalLanguage: widget.item.originalLanguage,
         selectedIndex: widget.vm.selectedAudioIndex,
@@ -105,7 +105,7 @@ class _SpotlightFileDetailsSectionState
       final effectiveSubtitle = highlightedSubtitleIndex(
         subtitleStreams: subtitleStreams,
         audioStreams: audioStreams,
-        seriesId: widget.item.seriesId,
+        item: widget.item,
         selectedIndex: widget.vm.selectedSubtitleIndex,
         activePlaybackIndex:
             isPlayingThisItem ? manager?.subtitleStreamIndex : null,
@@ -187,7 +187,7 @@ class _SpotlightFileDetailsSectionState
 
     final activeAudioIndex = highlightedAudioIndex(
       audioStreams: audioStreams,
-      seriesId: widget.item.seriesId,
+      item: widget.item,
       serverAudioIndex: widget.mediaSource['DefaultAudioStreamIndex'],
       originalLanguage: widget.item.originalLanguage,
       selectedIndex: widget.vm.selectedAudioIndex,
@@ -197,7 +197,7 @@ class _SpotlightFileDetailsSectionState
     final activeSubtitleIndex = highlightedSubtitleIndex(
       subtitleStreams: subtitleStreams,
       audioStreams: audioStreams,
-      seriesId: widget.item.seriesId,
+      item: widget.item,
       selectedIndex: widget.vm.selectedSubtitleIndex,
       activePlaybackIndex:
           isPlayingThisItem ? manager?.subtitleStreamIndex : null,

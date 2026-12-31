@@ -5238,6 +5238,66 @@ class UserPreferences extends ChangeNotifier {
     notifyListeners();
   }
 
+  Preference<String> _showMemoryId(String serverId, String name) => Preference(
+    key: 'pref_show_memory_id_${serverId}_$name',
+    defaultValue: '',
+  );
+
+  /// The series id the audio and subtitle choices for the show [name] are kept
+  /// under, or null before the first one. A server can hold a show twice, and
+  /// both copies go by it.
+  String? getShowMemoryId(String serverId, String name) {
+    final id = _store.get(_showMemoryId(serverId, name));
+    return id.isEmpty ? null : id;
+  }
+
+  Future<void> setShowMemoryId(String serverId, String name, String seriesId) =>
+      _store.set(_showMemoryId(serverId, name), seriesId);
+
+  Preference<String> _showVersion(String showId) =>
+      Preference(key: 'pref_show_version_$showId', defaultValue: '');
+
+  /// What the version last played or picked in a show looks like, for its
+  /// episodes that have none of their own yet.
+  Map<String, dynamic>? getShowVersion(String showId) {
+    final raw = _store.get(_showVersion(showId));
+    if (raw.isEmpty) return null;
+    try {
+      return (jsonDecode(raw) as Map).cast<String, dynamic>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setShowVersion(String showId, Map<String, dynamic> version) =>
+      _store.set(_showVersion(showId), jsonEncode(version));
+
+  Preference<String> _itemVersion(String itemId) =>
+      Preference(key: 'pref_item_version_$itemId', defaultValue: '');
+
+  /// The version (a media source id) of the item last played or picked, which
+  /// the saved audio and subtitle numbers belong to.
+  String? getItemVersion(String itemId) {
+    final id = _store.get(_itemVersion(itemId));
+    return id.isEmpty ? null : id;
+  }
+
+  /// Changing the version drops the numbers saved for the one before. Null
+  /// forgets all three.
+  Future<void> setItemVersion(String itemId, String? versionId) async {
+    if (versionId != null && versionId == getItemVersion(itemId)) return;
+    final version = _itemVersion(itemId);
+    // Together, so a number saved right after this isn't dropped as well.
+    await Future.wait([
+      setItemAudioStreamIndex(itemId, null),
+      setItemSubtitleStreamIndex(itemId, null),
+      versionId == null
+          ? _store.delete(version)
+          : _store.set(version, versionId),
+    ]);
+    notifyListeners();
+  }
+
   int getItemSubtitleStreamIndex(String itemId) {
     final pref = Preference<int>(
       key: 'pref_item_subtitle_index_$itemId',

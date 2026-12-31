@@ -335,13 +335,12 @@ void main() {
     ));
   });
 
-  // The other copy of the show has series ids of its own, and it's the one the
-  // next episodes are listed under.
-  testWidgets('an audio track picked here is remembered for the show, under '
-      'each of its ids', (tester) async {
-    const inPlayer = SeriesTrackPreference(language: 'eng', title: 'English');
+  // The other copy of the show has series ids of its own, and an older choice.
+  testWidgets('an audio track picked here is the one choice for every copy of '
+      'the show', (tester) async {
+    const older = SeriesTrackPreference(language: 'eng', title: 'English');
     for (final id in ['series-1', 'series-2', 'series-3']) {
-      await prefs.setSeriesAudioPreference(id, inPlayer);
+      await prefs.setSeriesAudioPreference(id, older);
     }
     AggregatedItem listed(String series, String name) => AggregatedItem(
       id: 'of-$series',
@@ -360,7 +359,6 @@ void main() {
         serverId: 'server-1',
         rawData: {..._episode().rawData, 'SeriesName': 'A Show'},
       ),
-      others: [listed('series-2', 'A Show'), listed('series-3', 'Another')],
     );
     state.openTrackPicker(DetailButton.audio);
     await tester.pumpAndSettle();
@@ -368,12 +366,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(audioPick, 2);
-    String of(String id) => prefs.getSeriesAudioPreference(id).language;
-    expect([of('series-1'), of('series-2'), of('series-3')], [
-      'jpn',
-      'jpn',
-      'eng',
-    ]);
+    final audio = _episode().mediaSources.first['MediaStreams'] as List;
+    int? starts(AggregatedItem item) => highlightedAudioIndex(
+      audioStreams: audio.take(2).toList().cast(),
+      item: item,
+    );
+    expect(starts(listed('series-1', 'A Show')), 2);
+    expect(starts(listed('series-2', 'A Show')), 2);
+    expect(starts(listed('series-3', 'Another')), 1);
   });
 
   group('the track rows', () {

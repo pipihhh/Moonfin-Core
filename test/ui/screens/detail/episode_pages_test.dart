@@ -17,6 +17,7 @@ import 'package:moonfin/data/services/media_server_client_factory.dart';
 import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/data/services/row_data_source.dart';
 import 'package:moonfin/data/services/theme_music_service.dart';
+import 'package:moonfin/di/modules/playback_module.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart'
     show DetailScreenStyle;
@@ -27,6 +28,7 @@ import 'package:moonfin/ui/navigation/route_lifecycle_observer.dart';
 import 'package:moonfin/ui/screens/detail/frost/frost_detail_content.dart';
 import 'package:moonfin/ui/screens/detail/item_detail_screen.dart';
 import 'package:moonfin/ui/screens/detail/open_season_page.dart';
+import 'package:moonfin/ui/screens/detail/modern/widgets/up_next_card.dart';
 import 'package:moonfin/ui/theme/app_theme.dart';
 import 'package:moonfin/ui/widgets/focus/hub_focus_memory.dart';
 import 'package:moonfin/util/platform_detection.dart';
@@ -34,6 +36,7 @@ import 'package:moonfin_design/moonfin_design.dart';
 import 'package:playback_core/playback_core.dart';
 import 'package:server_core/server_core.dart';
 
+import '../../../util/fake_player_backend.dart';
 import '../../widgets/bottom_nav/bottom_nav_fakes.dart';
 
 class _Client extends Mock implements MediaServerClient {}
@@ -56,6 +59,9 @@ class _PlaybackApi extends Fake implements PlaybackApi {
   final asked = <String?>[];
   late final answer = Completer<void>();
 
+  /// The streams of each version, for the ones that aren't all alike.
+  final streams = <String?, List<Map<String, dynamic>>>{};
+
   @override
   Future<Map<String, dynamic>> getPlaybackInfo(
     String itemId, {
@@ -71,23 +77,65 @@ class _PlaybackApi extends Fake implements PlaybackApi {
       'MediaSources': [
         {
           'Id': id,
-          'MediaStreams': const [
-            {
-              'Type': 'Audio',
-              'Index': 1,
-              'Language': 'eng',
-              'DisplayTitle': 'English AC3',
-            },
-            {
-              'Type': 'Subtitle',
-              'Index': 2,
-              'Language': 'chi',
-              'DisplayTitle': 'Chinese ASS',
-            },
-          ],
+          'MediaStreams':
+              streams[id] ??
+              const [
+                {
+                  'Type': 'Audio',
+                  'Index': 1,
+                  'Language': 'eng',
+                  'DisplayTitle': 'English AC3',
+                },
+                {
+                  'Type': 'Subtitle',
+                  'Index': 2,
+                  'Language': 'chi',
+                  'DisplayTitle': 'Chinese ASS',
+                },
+              ],
         },
       ],
     };
+  }
+}
+
+/// Plays the version asked for, else the item's first.
+class _Resolver extends MediaStreamResolver {
+  _Resolver(this.streams);
+
+  final Map<String?, List<Map<String, dynamic>>> streams;
+  final asked = <(String, String?, int?, Duration)>[];
+
+  @override
+  Future<StreamResolutionResult> resolve(
+    dynamic mediaItem, {
+    Map<String, dynamic>? deviceProfile,
+    int? maxStreamingBitrate,
+    int? audioStreamIndex,
+    int? subtitleStreamIndex,
+    int? startTimeTicks,
+    String? mediaSourceId,
+    bool pinMediaSource = false,
+    bool enableDirectPlay = true,
+    bool enableDirectStream = true,
+    bool enableTranscoding = true,
+  }) async {
+    final item = mediaItem as AggregatedItem;
+    asked.add((
+      item.id,
+      mediaSourceId,
+      subtitleStreamIndex,
+      Duration(microseconds: (startTimeTicks ?? 0) ~/ 10),
+    ));
+    final id =
+        mediaSourceId ?? item.mediaSources.firstOrNull?['Id'] as String? ?? '';
+    return StreamResolutionResult(
+      streamUrl: 'http://server.test/$id',
+      mediaSourceId: id,
+      playSessionId: 'session-${asked.length}',
+      playMethod: StreamPlayMethod.directPlay,
+      mediaStreams: streams[id] ?? const [],
+    );
   }
 }
 
@@ -192,12 +240,70 @@ Map<String, dynamic> _ep(
   'UserData': user,
 };
 
-class _ItemsApi extends Mock implements ItemsApi {
+class _ItemsApi extends Mock implements ItemsApi, SeriesTrackPreferencesApi {
   late Map<String, Map<String, dynamic>> items;
 
   /// What each season id answers with.
   late Map<String, List<Map<String, dynamic>>> seasons;
   List<Map<String, dynamic>> nextUp = const [];
+
+  /// The items asked for one by one.
+  final asked = <String>[];
+
+  /// The fields of every list of episodes asked for.
+  final lists = <String?>[];
+
+  /// The series ids track choices were read and saved under.
+  final choicesOf = <String>[];
+
+  /// What a box set holds.
+  List<Map<String, dynamic>> boxSet = const [];
+
+  static Map<String, dynamic> _listed(
+    Map<String, dynamic> item,
+    String? fields,
+  ) => {
+    for (final MapEntry(:key, :value) in item.entries)
+      if (key != 'MediaSources' || (fields?.split(',').contains(key) ?? false))
+        key: value,
+  };
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.memberName != #getItems) {
+      return super.noSuchMethod(invocation);
+    }
+    final fields = invocation.namedArguments[#fields] as String?;
+    return Future.value(<String, dynamic>{
+      'Items': [for (final item in boxSet) _listed(item, fields)],
+    });
+  }
+
+  @override
+  Future<SeriesTrackChoice?> getSeriesAudioChoice(String seriesId) async {
+    choicesOf.add(seriesId);
+    return null;
+  }
+
+  @override
+  Future<SeriesTrackChoice?> getSeriesSubtitleChoice(String seriesId) async {
+    choicesOf.add(seriesId);
+    return null;
+  }
+
+  @override
+  Future<void> setSeriesAudioChoice(
+    String seriesId, {
+    required String itemId,
+    required int streamIndex,
+  }) async => choicesOf.add(seriesId);
+
+  @override
+  Future<void> setSeriesSubtitleChoice(
+    String seriesId, {
+    required String itemId,
+    required int streamIndex,
+  }) async => choicesOf.add(seriesId);
 
   static Map<String, dynamic> _full(Map<String, dynamic> item) => {
     ...item,
@@ -212,7 +318,10 @@ class _ItemsApi extends Mock implements ItemsApi {
     String itemId, {
     String? fields,
     String? mediaSourceId,
-  }) async => _full(items[itemId]!);
+  }) async {
+    asked.add(itemId);
+    return _full(items[itemId]!);
+  }
 
   @override
   Future<List<Map<String, dynamic>>> getSpecialFeatures(String itemId) async =>
@@ -237,11 +346,18 @@ class _ItemsApi extends Mock implements ItemsApi {
     String seriesId, {
     String? seasonId,
     String? fields,
-  }) async => {
-    'Items': seasonId == null
-        ? [for (final list in seasons.values.toSet()) ...list]
-        : seasons[seasonId] ?? const [],
-  };
+  }) async {
+    lists.add(fields);
+    return {
+      'Items': [
+        for (final item
+            in seasonId == null
+                ? [for (final list in seasons.values.toSet()) ...list]
+                : seasons[seasonId] ?? const <Map<String, dynamic>>[])
+          _listed(item, fields),
+      ],
+    };
+  }
 }
 
 void main() {
@@ -250,6 +366,7 @@ void main() {
   late _PlaybackApi playbackApi;
   late UserPreferences prefs;
   late GoRouter router;
+  late _Client client;
 
   void serve(List<Map<String, dynamic>> episodes) {
     api.items = {
@@ -273,7 +390,7 @@ void main() {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
     await prefs.set(UserPreferences.detailScreenStyle, DetailScreenStyle.frost);
     await prefs.set(UserPreferences.cinemaModeEnabled, false);
-    final client = _Client();
+    client = _Client();
     api = _ItemsApi();
     serve([
       for (final s in [1, 2])
@@ -297,12 +414,10 @@ void main() {
     when(() => client.serverType).thenReturn(ServerType.emby);
     final offline = _OfflineRepository();
     when(() => offline.getItem(any())).thenAnswer((_) async => null);
-    when(
-      () => offline.getSeriesEpisodes(any()),
-    ).thenAnswer((_) async => const []);
-    when(
-      () => offline.getSeasonEpisodes(any()),
-    ).thenAnswer((_) async => const []);
+    when(() => offline.getSeriesEpisodes(any()))
+        .thenAnswer((_) async => const []);
+    when(() => offline.getSeasonEpisodes(any()))
+        .thenAnswer((_) async => const []);
     playback = _Playback();
     final factory = _ClientFactory();
     when(() => factory.clientForServerOrActive(any())).thenReturn(client);
@@ -443,8 +558,11 @@ void main() {
       router.pop();
       await settle(tester);
       final focus = FocusManager.instance.primaryFocus;
-      expect(focus is FocusScopeNode || focus == null, isFalse,
-          reason: 'focus is lost on ${stack()}');
+      expect(
+        focus is FocusScopeNode || focus == null,
+        isFalse,
+        reason: 'focus is lost on ${stack()}',
+      );
       seen.add(stack());
     }
     expect(find.text('home'), findsOneWidget);
@@ -513,7 +631,9 @@ void main() {
     });
 
     testWidgets('when the season lacks it', (tester) async {
-      serve([for (final e in [1, 3]) _ep(6, e)]);
+      serve([
+        for (final e in [1, 3]) _ep(6, e),
+      ]);
       api.items['mine'] = opened;
       api.seasons['s6-b'] = api.seasons['s6']!;
       await open(tester, ['mine']);
@@ -527,23 +647,25 @@ void main() {
     });
 
     testWidgets('alone when the list is of another season', (tester) async {
-      serve([for (final e in [1, 2]) _ep(1, e)]);
+      serve([
+        for (final e in [1, 2]) _ep(1, e),
+      ]);
       api.items['mine'] = opened;
       api.seasons['s6-b'] = api.seasons['s1']!;
       await open(tester, ['mine']);
       await playUntil(tester, opened);
-      expect(playedNow(), [['mine'], 'mine', const Duration(minutes: 10)]);
+      expect(playedNow(), [
+        ['mine'],
+        'mine',
+        const Duration(minutes: 10),
+      ]);
       await unmount(tester);
     });
   });
 
   group('A2 the episode part way through comes first', () {
     const partWay = {'Played': false, 'PlaybackPositionTicks': 6000000000};
-    final show = [
-      _ep(1, 1),
-      _ep(1, 2),
-      _ep(1, 3, user: partWay),
-    ];
+    final show = [_ep(1, 1), _ep(1, 2), _ep(1, 3, user: partWay)];
 
     testWidgets('on a show with nothing finished', (tester) async {
       serve(show);
@@ -572,7 +694,11 @@ void main() {
     testWidgets('and a show never watched starts at its first', (tester) async {
       await open(tester, ['show']);
       await playUntil(tester, _ep(1, 1));
-      expect(playedNow(), [['s1e1', 's1e2', 's1e3'], 's1e1', Duration.zero]);
+      expect(playedNow(), [
+        ['s1e1', 's1e2', 's1e3'],
+        's1e1',
+        Duration.zero,
+      ]);
       await unmount(tester);
     });
   });
@@ -742,16 +868,18 @@ void main() {
       );
     }
 
-    testWidgets("a season opened from an episode takes the show's pages' place",
-        (tester) async {
-      await open(tester, ['show', 's1', 's1e1']);
-      await openAllEpisodes(tester);
-      pickSeason(tester, 2);
-      await settle(tester);
-      expect(stack(), ['show', 's2']);
-      expect(focusOnPlay(), isTrue);
-      await unmount(tester);
-    });
+    testWidgets(
+      "a season opened from an episode takes the show's pages' place",
+      (tester) async {
+        await open(tester, ['show', 's1', 's1e1']);
+        await openAllEpisodes(tester);
+        pickSeason(tester, 2);
+        await settle(tester);
+        expect(stack(), ['show', 's2']);
+        expect(focusOnPlay(), isTrue);
+        await unmount(tester);
+      },
+    );
 
     testWidgets('the season an episode was opened from comes back up', (
       tester,
@@ -772,6 +900,472 @@ void main() {
       await settle(tester);
       expect(stack(), ['show', 's2']);
       await unmount(tester);
+    });
+  });
+
+  testWidgets(
+    'a library listing both files of an episode opens the other one',
+    (tester) async {
+      final other = _ep(1, 2, id: 'other');
+      api.items['other'] = {...other, 'Name': 'The other file'};
+      api.seasons['s1'] = [
+        ...api.seasons['s1']!.take(2),
+        api.items['other']!,
+        api.seasons['s1']!.last,
+      ];
+      await open(tester, ['s1e2']);
+      await openAllEpisodes(tester);
+      await tester.tap(find.text('The other file').last);
+      await settle(tester);
+      expect(stack(), ['other']);
+      expect(playback.started, isEmpty);
+      await unmount(tester);
+    },
+  );
+
+  // Two copies of a show, one a version each, as one server answers: every
+  // episode lists both versions, the opened copy's own first, and the season's
+  // list has the other copy's.
+  group('the version and tracks of an episode left part way', () {
+    const picked = '中上英下-YY_ASS';
+    List<Map<String, dynamic>> tracks(List<(String, String, String)> list) => [
+      {'Type': 'Video', 'Index': 0, 'Codec': 'h264'},
+      for (final (i, (type, language, title)) in list.indexed)
+        {
+          'Type': type,
+          'Index': i + 1,
+          'Language': language,
+          'Title': title,
+          'DisplayTitle': title,
+          'Codec': type == 'Audio' ? 'ac3' : 'ass',
+        },
+    ];
+    final small = tracks([
+      ('Audio', 'eng', 'AC3 5.1'),
+      ('Subtitle', 'chi', '中上英下-R3_ASS'),
+      ('Subtitle', 'chi', picked),
+    ]);
+    final large = tracks([
+      ('Audio', 'eng', 'TrueHD 5.1'),
+      ('Subtitle', 'eng', 'English'),
+      ('Subtitle', 'ger', 'German'),
+    ]);
+
+    late PlaybackManager manager;
+    late _Resolver resolver;
+    late FakePlayerBackend backend;
+
+    Map<String, dynamic> episode(
+      String copy,
+      int number, {
+      Map<String, dynamic> user = _user,
+    }) => {
+      ..._ep(
+        6,
+        number,
+        id: '$copy$number',
+        seriesId: 'show-$copy',
+        seasonId: 's6-$copy',
+        user: user,
+      ),
+      'MediaSources': [
+        for (final of in {copy, 'small', 'large'})
+          {
+            'Id': 'mediasource_$of$number',
+            'Name': of == 'small'
+                ? 'Harbor.2006.S06E0$number.BluRay.1080p.x265.10bit'
+                : 'Harbor.2006.S06E0$number.Remux.1080p.H.264.TrueHD 5.1-GRP',
+            'Container': 'strm',
+            'MediaStreams': const [],
+          },
+      ],
+    };
+
+    void serveBoth({Map<String, dynamic> third = _user}) {
+      final listed = [
+        for (var n = 1; n <= 4; n++)
+          episode('large', n, user: n == 3 ? third : _user),
+      ];
+      api
+        ..items = {
+          'show': _show(),
+          's6-large': {..._season(6), 'Id': 's6-large'},
+          for (final e in listed) e['Id'] as String: e,
+          for (var n = 1; n <= 4; n++)
+            'small$n': episode('small', n, user: n == 3 ? third : _user),
+        }
+        ..seasons = {'s6-large': listed, 's6-small': listed}
+        ..asked.clear();
+    }
+
+    /// As the app has it after a start.
+    void startApp() {
+      if (!playbackApi.answer.isCompleted) playbackApi.answer.complete();
+      backend = FakePlayerBackend();
+      resolver = _Resolver(playbackApi.streams);
+      manager = PlaybackManager()
+        ..setBackend(backend)
+        ..setResolver(resolver);
+      wireTrackSelectors(manager, prefs);
+      wireTrackMemory(
+        manager,
+        prefs,
+        clientFor: (_) => GetIt.instance<MediaServerClient>(),
+        isDownloaded: (_) async => false,
+      );
+      GetIt.instance
+        ..unregister<PlaybackManager>()
+        ..registerSingleton<PlaybackManager>(manager);
+    }
+
+    List<String> rows(WidgetTester tester) {
+      final buttons = find.byType(DetailActionButtons).last;
+      return [
+        for (final choice
+            in tester
+                .state<DetailActionButtonsState>(buttons)
+                .trackChoices(AppLocalizations.of(tester.element(buttons))))
+          choice.current,
+      ];
+    }
+
+    setUp(() {
+      for (var n = 1; n <= 4; n++) {
+        playbackApi.streams
+          ..['mediasource_small$n'] = small
+          ..['mediasource_large$n'] = large;
+      }
+      serveBoth();
+    });
+
+    testWidgets('come back when it is opened again, and go on from there', (
+      tester,
+    ) async {
+      startApp();
+      await open(tester, ['small2']);
+      await key(tester, LogicalKeyboardKey.select);
+      expect(find.text('video player'), findsOneWidget);
+      await manager.changeSubtitleTrack(3);
+      api.asked.clear();
+
+      // Episode 2 runs out.
+      manager.clock = () => DateTime.now().add(const Duration(minutes: 45));
+      manager.state.setPosition(backend.duration);
+      backend.completed.add(true);
+      await settle(tester);
+      expect(resolver.asked.last.$1, 'large3');
+      expect(resolver.asked.last.$2, 'mediasource_small3');
+      expect(manager.subtitleStreamIndex, 3);
+      expect(api.asked, isEmpty, reason: 'the queue already has the versions');
+
+      await tester.runAsync(manager.stop);
+      await unmount(tester);
+      manager.dispose();
+
+      const left = {'Played': false, 'PlaybackPositionTicks': 6000000000};
+      serveBoth(third: left);
+      startApp();
+      await open(tester, ['large3']);
+      expect(rows(tester), containsAll([picked, contains('x265')]));
+      expect(rows(tester), isNot(contains('German')));
+
+      await key(tester, LogicalKeyboardKey.select);
+      expect(resolver.asked, [
+        ('large3', 'mediasource_small3', 3, const Duration(minutes: 10)),
+      ]);
+      expect(manager.subtitleStreamIndex, 3);
+
+      resolver.asked.clear();
+      await manager.nextInQueue();
+      expect(resolver.asked.single.$1, 'large4');
+      expect(resolver.asked.single.$2, 'mediasource_small4');
+      expect(manager.subtitleStreamIndex, 3);
+      await tester.runAsync(manager.stop);
+      await unmount(tester);
+      manager.dispose();
+    });
+
+    testWidgets('the season\'s list brings the versions of all that follows', (
+      tester,
+    ) async {
+      startApp();
+      await open(tester, ['small1']);
+      await key(tester, LogicalKeyboardKey.select);
+      api.asked.clear();
+      resolver.asked.clear();
+      for (var i = 0; i < 3; i++) {
+        await manager.nextInQueue();
+      }
+      expect(
+        [for (final ask in resolver.asked) (ask.$1, ask.$2)],
+        [
+          for (final n in [2, 3, 4]) ('large$n', 'mediasource_small$n'),
+        ],
+      );
+      expect(api.asked, isEmpty);
+      await tester.runAsync(manager.stop);
+      await unmount(tester);
+      manager.dispose();
+    });
+
+    testWidgets("play from the show's and the season's page too", (
+      tester,
+    ) async {
+      const left = {'Played': false, 'PlaybackPositionTicks': 6000000000};
+      serveBoth(third: left);
+      await prefs.setItemVersion('large3', 'mediasource_small3');
+      await prefs.setItemSubtitleStreamIndex('large3', 3);
+      for (final page in ['show', 's6-large']) {
+        startApp();
+        await open(tester, [page]);
+        await key(tester, LogicalKeyboardKey.select);
+        expect(resolver.asked, [
+          ('large3', 'mediasource_small3', 3, const Duration(minutes: 10)),
+        ], reason: page);
+        await tester.runAsync(manager.stop);
+        await unmount(tester);
+        manager.dispose();
+      }
+    });
+
+    Future<void> closeApp(WidgetTester tester) async {
+      await tester.runAsync(manager.stop);
+      await unmount(tester);
+      manager.dispose();
+    }
+
+    /// Watches episode 2 on x265 with the second Chinese subtitle, then closes
+    /// the app and starts it again.
+    Future<void> watchSecond(WidgetTester tester) async {
+      startApp();
+      await open(tester, ['small2']);
+      await key(tester, LogicalKeyboardKey.select);
+      await manager.changeSubtitleTrack(3);
+      await closeApp(tester);
+      startApp();
+      api
+        ..asked.clear()
+        ..lists.clear();
+    }
+
+    testWidgets('an episode never seen starts on the version of its show', (
+      tester,
+    ) async {
+      await watchSecond(tester);
+      await open(tester, ['large3']);
+      expect(rows(tester), containsAll([picked, contains('x265')]));
+      await key(tester, LogicalKeyboardKey.select);
+      expect(resolver.asked.single.$1, 'large3');
+      expect(resolver.asked.single.$2, 'mediasource_small3');
+      expect(manager.subtitleStreamIndex, 3);
+      await closeApp(tester);
+    });
+
+    testWidgets("it does from Home's direct play", (tester) async {
+      await watchSecond(tester);
+      await open(tester, []);
+      unawaited(
+        router.push(
+          Destinations.item('large3', serverId: 'srv1', autoPlay: true),
+        ),
+      );
+      await settle(tester);
+      expect(resolver.asked.single.$2, 'mediasource_small3');
+      expect(manager.subtitleStreamIndex, 3);
+      await closeApp(tester);
+    });
+
+    testWidgets('it does when started without its page or versions', (
+      tester,
+    ) async {
+      await watchSecond(tester);
+      final light = {...episode('large', 3)}..remove('MediaSources');
+      await manager.playItems([
+        AggregatedItem(id: 'large3', serverId: 'srv1', rawData: light),
+      ]);
+      expect(resolver.asked.single.$2, 'mediasource_small3');
+      expect(manager.subtitleStreamIndex, 3);
+      expect(api.asked, ['large3']);
+      await closeApp(tester);
+    });
+
+    testWidgets('a version picked by hand is what follows', (tester) async {
+      await watchSecond(tester);
+      await open(tester, ['large3']);
+      tester
+          .widget<FrostDetailContent>(find.byType(FrostDetailContent).last)
+          .viewModel
+          .pickVersion('mediasource_large3');
+      await settle(tester);
+      await key(tester, LogicalKeyboardKey.select);
+      expect(resolver.asked.single.$2, 'mediasource_large3');
+      await closeApp(tester);
+      startApp();
+      await open(tester, ['small4']);
+      expect(rows(tester), contains(contains('Remux')));
+      await key(tester, LogicalKeyboardKey.select);
+      expect(resolver.asked.single.$2, 'mediasource_large4');
+      await closeApp(tester);
+    });
+
+    testWidgets('an episode with nothing alike leaves the version of the show', (
+      tester,
+    ) async {
+      final third = episode('large', 3);
+      third['MediaSources'] = [
+        for (final kind in ['2160p.HDR', '720p'])
+          {
+            'Id': 'other_$kind',
+            'Name': 'Harbor.2006.S06E03.$kind.H.264',
+            'MediaStreams': const [],
+          },
+      ];
+      api.items['large3'] = third;
+      api.seasons['s6-large']![2] = third;
+      await watchSecond(tester);
+      await open(tester, ['large3']);
+      await key(tester, LogicalKeyboardKey.select);
+      expect(resolver.asked.single.$2, 'other_2160p.HDR');
+      await closeApp(tester);
+      startApp();
+      await open(tester, ['large4']);
+      await key(tester, LogicalKeyboardKey.select);
+      expect(resolver.asked.single.$2, 'mediasource_small4');
+      await closeApp(tester);
+    });
+
+    testWidgets('a box set plays what is saved for the episode', (
+      tester,
+    ) async {
+      api.items['box'] = {
+        'Id': 'box',
+        'Name': 'A Box',
+        'Type': 'BoxSet',
+        'UserData': _user,
+      };
+      api.boxSet = [episode('large', 3), episode('large', 4)];
+      await prefs.setItemVersion('large3', 'mediasource_small3');
+      await prefs.setItemSubtitleStreamIndex('large3', 3);
+      startApp();
+      await open(tester, ['box']);
+      api.asked.clear();
+      await key(tester, LogicalKeyboardKey.select);
+      expect(resolver.asked.single.$1, 'large3');
+      expect(resolver.asked.single.$2, 'mediasource_small3');
+      expect(manager.subtitleStreamIndex, 3);
+      expect(prefs.getItemVersion('large3'), 'mediasource_small3');
+      expect(prefs.getItemSubtitleStreamIndex('large3'), 3);
+      expect(api.asked, ['large3']);
+      await manager.nextInQueue();
+      expect(resolver.asked.last.$2, 'mediasource_small4');
+      expect(api.asked, ['large3']);
+      await closeApp(tester);
+    });
+
+    testWidgets('Shuffle starts on what is saved, and moves on without asking', (
+      tester,
+    ) async {
+      for (var n = 1; n <= 4; n++) {
+        await prefs.setItemVersion('large$n', 'mediasource_small$n');
+        await prefs.setItemSubtitleStreamIndex('large$n', 3);
+      }
+      startApp();
+      await open(tester, ['s6-large']);
+      final buttons = find.byType(DetailActionButtons).last;
+      final state = tester.state<DetailActionButtonsState>(buttons);
+      state.shuffleItem(state.context, state.widget.viewModel.item!);
+      await settle(tester);
+      expect(resolver.asked.single.$2, startsWith('mediasource_small'));
+      expect(manager.subtitleStreamIndex, 3);
+      api.asked.clear();
+      await manager.nextInQueue();
+      expect(resolver.asked.last.$2, startsWith('mediasource_small'));
+      expect(api.asked, isEmpty);
+      await closeApp(tester);
+    });
+
+    testWidgets("Modern's Up Next card plays what is saved too", (
+      tester,
+    ) async {
+      await prefs.set(
+        UserPreferences.detailScreenStyle,
+        DetailScreenStyle.modern,
+      );
+      serveBoth(
+        third: const {
+          'Played': false,
+          'PlaybackPositionTicks': 6000000000,
+          'PlayedPercentage': 20.0,
+        },
+      );
+      await prefs.setItemVersion('large3', 'mediasource_small3');
+      await prefs.setItemSubtitleStreamIndex('large3', 3);
+      startApp();
+      await open(tester, ['s6-large']);
+      api.asked.clear();
+      tester.widget<UpNextCard>(find.byType(UpNextCard).first).onTap();
+      await settle(tester);
+      expect(resolver.asked.single.$1, 'large3');
+      expect(resolver.asked.single.$2, 'mediasource_small3');
+      expect(manager.subtitleStreamIndex, 3);
+      await manager.nextInQueue();
+      expect(resolver.asked.last.$2, 'mediasource_small4');
+      await closeApp(tester);
+    });
+
+    testWidgets('pages ask for the light list and Play for the full one', (
+      tester,
+    ) async {
+      for (final (page, items) in [
+        ('large1', <String>[]),
+        ('s6-large', ['large1']),
+      ]) {
+        startApp();
+        api.lists.clear();
+        await open(tester, [page]);
+        expect(api.lists, isNotEmpty);
+        expect(
+          api.lists.where((f) => f!.contains('MediaSources')),
+          isEmpty,
+          reason: page,
+        );
+        api
+          ..asked.clear()
+          ..lists.clear();
+        await key(tester, LogicalKeyboardKey.select);
+        expect(api.lists, hasLength(1), reason: page);
+        expect(api.asked, items, reason: page);
+        for (var i = 0; i < 3; i++) {
+          await manager.nextInQueue();
+        }
+        expect(api.asked, items, reason: page);
+        await closeApp(tester);
+        await prefs.setItemVersion('large1', null);
+      }
+    });
+
+    testWidgets("Silo is asked and told under the show's own id", (
+      tester,
+    ) async {
+      when(() => client.serverType).thenReturn(ServerType.silo);
+      await prefs.setShowMemoryId('srv1', 'A Show', 'show-small');
+      startApp();
+      await open(tester, ['large3']);
+      await key(tester, LogicalKeyboardKey.select);
+      await manager.changeSubtitleTrack(3);
+      await settle(tester);
+      expect(api.choicesOf, hasLength(3));
+      expect(api.choicesOf.toSet(), {'show-large'});
+      await closeApp(tester);
+    });
+
+    testWidgets('a number saved without a version is not used', (tester) async {
+      await prefs.setItemSubtitleStreamIndex('large3', 3);
+      startApp();
+      await open(tester, ['large3']);
+      expect(rows(tester), isNot(contains('German')));
+      await unmount(tester);
+      manager.dispose();
     });
   });
 

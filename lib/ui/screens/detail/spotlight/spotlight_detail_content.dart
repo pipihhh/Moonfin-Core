@@ -328,7 +328,7 @@ class _SpotlightDetailContentState extends State<SpotlightDetailContent> {
         if (item.type == 'Episode' &&
             entry.type == 'Episode' &&
             isSameShow(item, entry) &&
-            isSameEpisode(item, entry)) {
+            isEntryOf(_vm.episodes, entry, item)) {
           playItemOnScreen(context);
         } else if (entry.type == 'Season' &&
             entry.serverId == 'seerr' &&

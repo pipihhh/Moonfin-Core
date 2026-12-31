@@ -1788,6 +1788,8 @@ class SessionRepository {
           _durationFromTicks(message.startPositionTicks) ?? Duration.zero,
       audioStreamIndex: message.audioStreamIndex,
       subtitleStreamIndex: message.subtitleStreamIndex,
+      audioSelectionExplicit: message.audioStreamIndex != null,
+      subtitleSelectionExplicit: message.subtitleStreamIndex != null,
       mediaSourceId: message.mediaSourceId,
       enableDirectPlay: allowDirect,
       enableDirectStream: allowDirect,

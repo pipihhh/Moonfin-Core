@@ -359,7 +359,7 @@ class _EpisodesRow extends StatelessWidget {
             SizedBox(width: gap(isMobile: isMobile)),
         itemBuilder: (context, index) {
           final ep = episodes[index];
-          final isCurrent = isSameEpisode(ep, pageItem);
+          final isCurrent = isEntryOf(episodes, ep, pageItem);
           return _EpisodeListCard(
             episode: ep,
             isCurrent: isCurrent,

@@ -923,7 +923,7 @@ class NouveauDetailsSectionState extends State<NouveauDetailsSection> {
           currentQueueItem is AggregatedItem && currentQueueItem.id == item.id;
       final effectiveAudio = highlightedAudioIndex(
         audioStreams: audioStreams,
-        seriesId: item.seriesId,
+        item: item,
         serverAudioIndex: mediaSource['DefaultAudioStreamIndex'],
         originalLanguage: item.originalLanguage,
         selectedIndex: requestedAudioIndex,
@@ -1233,7 +1233,7 @@ class NouveauDetailsSectionState extends State<NouveauDetailsSection> {
 
       activeAudioIndex = highlightedAudioIndex(
         audioStreams: audioStreams,
-        seriesId: item.seriesId,
+        item: item,
         serverAudioIndex: mediaSource['DefaultAudioStreamIndex'],
         originalLanguage: item.originalLanguage,
         selectedIndex: _vm.selectedAudioIndex,
@@ -1245,7 +1245,7 @@ class NouveauDetailsSectionState extends State<NouveauDetailsSection> {
       activeSubtitleIndex = highlightedSubtitleIndex(
         subtitleStreams: subtitleStreams,
         audioStreams: audioStreams,
-        seriesId: item.seriesId,
+        item: item,
         selectedIndex: _vm.selectedSubtitleIndex,
         activePlaybackIndex: isPlayingThisItem
             ? manager.subtitleStreamIndex

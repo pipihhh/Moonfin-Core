@@ -378,7 +378,7 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
           (manager.queueService.currentItem as AggregatedItem).id == item.id;
       final effectiveAudio = highlightedAudioIndex(
         audioStreams: audioStreams,
-        seriesId: item.seriesId,
+        item: item,
         serverAudioIndex: mediaSource?['DefaultAudioStreamIndex'],
         originalLanguage: item.originalLanguage,
         selectedIndex: _vm.selectedAudioIndex,
@@ -387,7 +387,7 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
       final effectiveSubtitle = highlightedSubtitleIndex(
         subtitleStreams: subtitleStreams,
         audioStreams: audioStreams,
-        seriesId: item.seriesId,
+        item: item,
         selectedIndex: _vm.selectedSubtitleIndex,
         activePlaybackIndex: isPlayingThisItem
             ? manager.subtitleStreamIndex
@@ -1497,12 +1497,12 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
                 imageApi: _vm.imageApi,
                 onChanged: () => _vm.load(),
                 isActive: _vm.episodes[i].id == activeId,
-                isOnScreen: isSameEpisode(_vm.episodes[i], item),
+                isOnScreen: isEntryOf(_vm.episodes, _vm.episodes[i], item),
                 contextSeasonId: _vm.effectiveSeasonId,
                 pageItem: item,
                 focusNode: i == 0
                     ? _episodesFirstFocusNode
-                    : isSameEpisode(_vm.episodes[i], item)
+                    : isEntryOf(_vm.episodes, _vm.episodes[i], item)
                         ? _episodesCurrentFocusNode
                         : null,
                 onKeyEvent: i == 0
@@ -3088,7 +3088,7 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
 
     final activeAudioIndex = highlightedAudioIndex(
       audioStreams: audioStreams,
-      seriesId: item.seriesId,
+      item: item,
       serverAudioIndex: mediaSource['DefaultAudioStreamIndex'],
       originalLanguage: item.originalLanguage,
       selectedIndex: _vm.selectedAudioIndex,
@@ -3097,7 +3097,7 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
     final activeSubtitleIndex = highlightedSubtitleIndex(
       subtitleStreams: subtitleStreams,
       audioStreams: audioStreams,
-      seriesId: item.seriesId,
+      item: item,
       selectedIndex: _vm.selectedSubtitleIndex,
       activePlaybackIndex: isPlayingThisItem
           ? manager.subtitleStreamIndex
@@ -4850,19 +4850,27 @@ class _ModernDetailContentState extends State<ModernDetailContent> {
         final hasProgress =
             (targetEpisode.playbackPosition?.inMilliseconds ?? 0) > 0 ||
             (targetEpisode.playedPercentage ?? 0) > 0;
-        // On a season, follow the list as displayed so playback carries on
-        // through the season instead of stopping after this one item.
-        final (:queue, index: startIndex) = queueStartingAt([
-          if (item.type == 'Season')
-            for (final e in _vm.episodes)
-              if (e.id == targetEpisode.id || isEligibleNextEpisodeCandidate(e))
-                e,
-        ], targetEpisode);
         final played = await launchPlayerWhilePreparing(
           context,
           manager: manager,
           destination: Destinations.videoPlayer,
           startPlayback: (launchSession) async {
+            // On a season, follow the list as displayed so playback carries on
+            // through the season instead of stopping after this one item.
+            final season = item.type == 'Season'
+                ? await seasonAsQueue(
+                    _vm.episodes,
+                    targetEpisode,
+                    seriesId: item.seriesId,
+                    seasonId: item.id,
+                  )
+                : const <AggregatedItem>[];
+            final (:queue, index: startIndex) = queueStartingAt([
+              for (final e in season)
+                if (e.id == targetEpisode.id ||
+                    isEligibleNextEpisodeCandidate(e))
+                  e,
+            ], targetEpisode);
             await runPlaybackStart(
               launchSession,
               () => manager.playItems(

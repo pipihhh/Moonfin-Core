@@ -222,7 +222,7 @@ class _MinimalistEpisodesSectionState extends State<MinimalistEpisodesSection> {
 
   void _openEpisode(BuildContext context, AggregatedItem episode) {
     final item = _vm.item;
-    if (_isEpisode && isSameEpisode(episode, item!)) {
+    if (_isEpisode && isEntryOf(_vm.episodes, episode, item)) {
       playItemOnScreen(context);
       return;
     }

@@ -578,7 +578,7 @@ class NouveauEpisodesSectionState extends State<NouveauEpisodesSection> {
   void _openEpisodeDetails(BuildContext context, AggregatedItem episode) {
     // This episode's own page is already open, so it plays as its artwork does.
     final item = _vm.item;
-    if (item?.type == 'Episode' && isSameEpisode(episode, item!)) {
+    if (item?.type == 'Episode' && isEntryOf(_vm.episodes, episode, item)) {
       _playEpisode(context, episode);
       return;
     }
@@ -855,7 +855,10 @@ class NouveauEpisodesSectionState extends State<NouveauEpisodesSection> {
     // This page's own episode plays as itself, not as the entry the list may
     // have for it, whose id can stand for another version.
     final item = _vm.item;
-    final episode = item?.type == 'Episode' && isSameEpisode(listed, item!)
+    final episode =
+        item != null &&
+            item.type == 'Episode' &&
+            isEntryOf(_vm.episodes, listed, item)
         ? item
         : listed;
     final actionButtons = widget.actionButtonsKey.currentState;

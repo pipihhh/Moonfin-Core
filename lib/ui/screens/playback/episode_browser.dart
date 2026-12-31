@@ -102,8 +102,8 @@ class EpisodeBrowserController extends ChangeNotifier {
   /// Returns false for the episode that's already playing, or one that's no
   /// longer listed, since either only needs the browser closed.
   Future<bool> play(PlaybackManager manager, AggregatedItem episode) async {
-    if (isSameEpisode(episode, _playing)) return false;
     final season = episodes ?? const <AggregatedItem>[];
+    if (isEntryOf(season, episode, _playing)) return false;
     if (episodeIndexIn(season, episode) < 0) return false;
     final (:queue, :index) = queueStartingAt(season, episode);
     await manager.playItems(

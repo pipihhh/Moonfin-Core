@@ -59,6 +59,7 @@ import '../../util/subtitle_track_logic.dart';
 import '../../util/playback_track_selection.dart';
 import '../../util/secondary_subtitle_track_selection.dart';
 import '../../util/media_source_summary.dart';
+import '../../util/track_memory.dart';
 import '../../util/version_match.dart';
 
 final _getIt = GetIt.instance;
@@ -85,9 +86,11 @@ bool _shouldUseHtmlVideoBackend(StreamResolutionResult resolution) {
   return true;
 }
 
-String? _currentSeriesId(PlaybackManager manager) {
+String? _currentShowMemoryId(PlaybackManager manager, UserPreferences prefs) {
   final currentItem = manager.queueService.currentItem;
-  return currentItem is AggregatedItem ? currentItem.seriesId : null;
+  return currentItem is AggregatedItem
+      ? showMemoryIdOf(prefs, currentItem)
+      : null;
 }
 
 String? _currentOriginalLanguage(PlaybackManager manager) {
@@ -119,7 +122,7 @@ void wireTrackSelectors(PlaybackManager manager, UserPreferences prefs) {
     return selectPlaybackAudioIndex(
       audioStreams: audioStreams,
       prefs: prefs,
-      seriesId: _currentSeriesId(manager),
+      seriesId: _currentShowMemoryId(manager, prefs),
       originalLanguage: _currentOriginalLanguage(manager),
       serverAudioIndex: serverIndex,
       session: _sessionTrackChoices(manager, includeSettledAudio: false),
@@ -134,70 +137,185 @@ void wireTrackSelectors(PlaybackManager manager, UserPreferences prefs) {
       subtitleStreams: subtitleStreams,
       audioStreams: audioStreams,
       prefs: prefs,
-      seriesId: _currentSeriesId(manager),
+      seriesId: _currentShowMemoryId(manager, prefs),
       originalLanguage: _currentOriginalLanguage(manager),
       session: _sessionTrackChoices(manager, includeSettledAudio: true),
     );
   };
 }
 
-/// Has [manager] keep to the version the viewer is watching when it moves to
-/// another episode of the same show.
+/// The version [stream] played of [item], the way the item lists it, with what
+/// only playing it told.
+Map<String, dynamic> _playedVersion(
+  AggregatedItem item,
+  StreamResolutionResult stream,
+) {
+  // A source the server probed on the way comes back under another id, which
+  // only an episode with a single version can still be recognised by.
+  final id = MediaStreamResolver.resolveStaticMediaSourceId(
+    item,
+    stream.mediaSourceId,
+  );
+  final played =
+      item.mediaSources.where((v) => v['Id'] == id).firstOrNull ??
+      const <String, dynamic>{};
+  return {
+    ...played,
+    'Bitrate': played['Bitrate'] ?? stream.sourceBitrate,
+    // An unprobed version lists no streams until it plays.
+    if (mediaSourceStreams(played).isEmpty) 'MediaStreams': stream.mediaStreams,
+  };
+}
+
+/// Has [manager] save what an item plays with, its version and tracks, for the
+/// item itself and for the rest of its show, and start every item on what is
+/// saved for it. Moving on within a show keeps to the version playing.
 @visibleForTesting
-void wireVersionSelector(
-  PlaybackManager manager, {
+void wireTrackMemory(
+  PlaybackManager manager,
+  UserPreferences prefs, {
   required MediaServerClient? Function(String serverId) clientFor,
   required Future<bool> Function(String itemId) isDownloaded,
 }) {
-  manager.versionSelector = (previous, stream, item) async {
-    if (previous is! AggregatedItem || item is! AggregatedItem) return null;
-    if (!_isEpisodeQueueItem(previous) || !_isEpisodeQueueItem(item)) {
-      return null;
-    }
-    if (!isSameShow(previous, item)) return null;
+  // The episode the version of the one before was carried onto, and whether
+  // that one had nothing like the show's version.
+  String? carriedOnto;
+  var fellBack = false;
+
+  manager.startSelector = (item, {previousItem, previousStream}) async {
+    carriedOnto = null;
+    if (item is! AggregatedItem || item.type == 'Audio') return null;
     final client = clientFor(item.serverId);
-    // Silo plans the version along with the rest of the stream.
-    if (client == null || client.serverType == ServerType.silo) return null;
+    if (client == null) return null;
     // Naming a version other than the downloaded one would stream it instead,
     // or fail with the server out of reach.
     final playsDownload =
         !manager.streamsFromServer || shouldUseOfflineCatalog();
     if (playsDownload && await isDownloaded(item.id)) return null;
 
-    // A queue built from a list can hold episodes without their versions.
-    Future<List<Map<String, dynamic>>> versionsOf(AggregatedItem episode) async =>
-        episode.mediaSources.isNotEmpty
-        ? episode.mediaSources
-        : AggregatedItem(
-            id: episode.id,
-            serverId: episode.serverId,
-            rawData: await client.itemsApi.getItem(
-              episode.id,
-              fields: 'MediaSources,MediaStreams',
-            ),
-          ).mediaSources;
+    // Silo plans the version along with the rest of the stream.
+    final choosesVersion = client.serverType != ServerType.silo;
 
-    final versions = await versionsOf(item);
-    if (versions.length < 2) return null;
-    final listed = await versionsOf(previous);
-    // A source the server probed on the way comes back under another id, which
-    // only an episode with a single version can still be recognised by.
-    final played =
-        listed.where((v) => v['Id'] == stream.mediaSourceId).firstOrNull ??
-        (listed.length == 1 ? listed.first : const <String, dynamic>{});
-    return matchVersion(
-      from: previous,
-      playing: {
-        ...played,
-        'Bitrate': played['Bitrate'] ?? stream.sourceBitrate,
-        // An unprobed version lists no streams until it plays.
-        if (mediaSourceStreams(played).isEmpty)
-          'MediaStreams': stream.mediaStreams,
-      },
-      to: item,
-      versions: versions,
+    // A queue built from a list can hold episodes without their versions. The
+    // entry keeps the answer, so nothing asks for it again.
+    Future<void> listVersions(AggregatedItem episode) async {
+      if (episode.mediaSources.isNotEmpty) return;
+      final full = await client.itemsApi.getItem(
+        episode.id,
+        fields: 'MediaSources,MediaStreams',
+      );
+      for (final key in const ['MediaSources', 'MediaStreams']) {
+        if (full[key] case final listed?) episode.rawData[key] = listed;
+      }
+    }
+
+    if (choosesVersion &&
+        previousItem is AggregatedItem &&
+        previousStream != null &&
+        _isEpisodeQueueItem(previousItem) &&
+        _isEpisodeQueueItem(item) &&
+        isSameShow(previousItem, item)) {
+      await listVersions(item);
+      if (item.mediaSources.length > 1) {
+        await listVersions(previousItem);
+        final alike = matchVersion(
+          from: previousItem,
+          playing: _playedVersion(previousItem, previousStream),
+          to: item,
+          versions: item.mediaSources,
+        );
+        if (alike != null) {
+          carriedOnto = item.id;
+          return (version: alike, audio: null, subtitle: null);
+        }
+      }
+    }
+
+    if (choosesVersion &&
+        (prefs.getItemVersion(item.id) != null ||
+            hasShowVersion(prefs, item))) {
+      await listVersions(item);
+    }
+    final saved = savedTracksOf(prefs, item, ofShow: choosesVersion);
+    return (
+      version: item.mediaSources
+          .where((v) => v['Id']?.toString() == saved.versionId)
+          .firstOrNull,
+      audio: saved.audio,
+      subtitle: saved.subtitle,
     );
   };
+
+  manager.onStreamStarted = (item, stream) {
+    if (item is! AggregatedItem ||
+        item.type == 'Audio' ||
+        stream.liveStreamId != null) {
+      return;
+    }
+    unawaited(rememberItemVersion(prefs, item, stream.mediaSourceId));
+
+    // A download, a group and Silo settle the version themselves.
+    if (stream.isLocalMedia ||
+        manager.hasTransportInterceptor ||
+        clientFor(item.serverId)?.serverType == ServerType.silo) {
+      return;
+    }
+    final played = _playedVersion(item, stream);
+    // One the item doesn't list can't be told from its others by name.
+    if (played['Id'] == null) return;
+    // An episode with nothing like the show's version plays another, which
+    // says nothing of the show, and nor does following on from it.
+    final alike = versionLikeShows(prefs, item);
+    fellBack =
+        hasShowVersion(prefs, item) &&
+        (alike == null ||
+            (fellBack &&
+                carriedOnto == item.id &&
+                alike['Id'] != played['Id']));
+    if (fellBack) return;
+    unawaited(rememberShowVersion(prefs, item, played));
+  };
+  manager.onSubtitleTrackChanged = (itemId, index) {
+    prefs.setItemSubtitleStreamIndex(itemId, index);
+  };
+  manager.onAudioTrackChanged = (itemId, index) {
+    prefs.setItemAudioStreamIndex(itemId, index);
+  };
+
+  // This choice carries to the next episode, so it takes the selected signal
+  // rather than the changed ones above, which also fire without the viewer.
+  void remember(int index, {required bool audio}) {
+    final item = manager.queueService.currentItem;
+    // Without a series there is nothing to remember a choice for.
+    if (item is! AggregatedItem || (item.seriesId ?? '').isEmpty) return;
+    // The picker's index points into the resolved streams; a queued or Next Up
+    // item often lists none of its own.
+    final raw = manager.currentResolution?.mediaStreams ??
+        item.rawData['MediaStreams'] as List? ??
+        const [];
+    final kind = audio ? 'audio' : 'subtitle';
+    final pref = createSeriesTrackPreferenceFromStream(
+      streams: raw
+          .whereType<Map>()
+          .map((e) => e.cast<String, dynamic>())
+          .where((s) => (s['Type'] as String?)?.toLowerCase() == kind)
+          .toList(),
+      selectedIndex: index,
+    );
+    // A track the item doesn't list, an external one added mid playback say,
+    // leaves nothing to recognise it by later, so the last choice stays.
+    if (pref.isEmpty) return;
+    unawaited(rememberShowTrack(prefs, item, pref, audio: audio));
+    _rememberSeriesTrackOnServer(
+      item,
+      item.seriesId!,
+      index,
+      subtitle: !audio,
+    );
+  }
+
+  manager.onSubtitleTrackSelected = (_, index) => remember(index, audio: false);
+  manager.onAudioTrackSelected = (_, index) => remember(index, audio: true);
 }
 
 /// Why this client refuses to direct play [resolution], or null when it does
@@ -570,50 +688,13 @@ void registerPlaybackModule() {
     ..autoBitrateProvider = autoBitrate.measuredBpsForActiveServer
     ..savedAutoBitrateProvider = autoBitrate.savedBpsForActiveServer;
 
-  // The streams of one kind belonging to whatever is playing, or null when
-  // that isn't an episode and so has no series to remember a choice for.
-  // [seriesIds] are those of every copy of the show in the queue, so the choice
-  // is found whichever copy plays next.
-  ({
-    String seriesId,
-    Set<String> seriesIds,
-    List<Map<String, dynamic>> streams,
-  })?
-  seriesStreams(
-    String kind,
-  ) {
-    final item = manager.queueService.currentItem;
-    if (item is! AggregatedItem) return null;
-    final seriesId = item.seriesId;
-    if (seriesId == null || seriesId.isEmpty) return null;
-    // The picker's index points into the resolved streams; a queued or Next Up
-    // item often lists none of its own.
-    final raw = manager.currentResolution?.mediaStreams ??
-        item.rawData['MediaStreams'] as List? ??
-        const [];
-    return (
-      seriesId: seriesId,
-      seriesIds: {
-        seriesId,
-        for (final queued
-            in manager.queueService.items.whereType<AggregatedItem>())
-          if (isSameShow(queued, item) && (queued.seriesId ?? '').isNotEmpty)
-            queued.seriesId!,
-      },
-      streams: raw
-          .whereType<Map>()
-          .map((e) => e.cast<String, dynamic>())
-          .where((s) => (s['Type'] as String?)?.toLowerCase() == kind)
-          .toList(),
-    );
-  }
-
-  manager.onSubtitleTrackChanged = (itemId, index) {
-    _getIt<UserPreferences>().setItemSubtitleStreamIndex(itemId, index);
-  };
-  manager.onAudioTrackChanged = (itemId, index) {
-    _getIt<UserPreferences>().setItemAudioStreamIndex(itemId, index);
-  };
+  wireTrackMemory(
+    manager,
+    prefs,
+    clientFor: _resolveClientForServerId,
+    isDownloaded: (itemId) async =>
+        await _getIt<OfflineStreamResolver>().resolve(itemId) != null,
+  );
 
   manager.onSecondarySubtitleTrackSelected = (itemId, index, stream) async {
     final streams = manager.currentResolution?.mediaStreams
@@ -641,47 +722,6 @@ void registerPlaybackModule() {
             index != manager.subtitleStreamIndex &&
             manager.canUseAsSecondarySubtitle(index);
       },
-    );
-  };
-
-  // This choice carries to the next episode, so it takes the selected signal
-  // rather than the changed ones above, which also fire without the viewer.
-  manager.onSubtitleTrackSelected = (itemId, index) {
-    final series = seriesStreams('subtitle');
-    if (series == null) return;
-    final pref = createSeriesTrackPreferenceFromStream(
-      streams: series.streams,
-      selectedIndex: index,
-    );
-    // A track the item doesn't list, an external one added mid playback say,
-    // leaves nothing to recognise it by later, so the last choice stays.
-    if (pref.isEmpty) return;
-    for (final id in series.seriesIds) {
-      _getIt<UserPreferences>().setSeriesSubtitlePreference(id, pref);
-    }
-    _rememberSeriesTrackOnServer(
-      manager.queueService.currentItem,
-      series.seriesId,
-      index,
-      subtitle: true,
-    );
-  };
-  manager.onAudioTrackSelected = (itemId, index) {
-    final series = seriesStreams('audio');
-    if (series == null) return;
-    final pref = createSeriesTrackPreferenceFromStream(
-      streams: series.streams,
-      selectedIndex: index,
-    );
-    if (pref.isEmpty) return;
-    for (final id in series.seriesIds) {
-      _getIt<UserPreferences>().setSeriesAudioPreference(id, pref);
-    }
-    _rememberSeriesTrackOnServer(
-      manager.queueService.currentItem,
-      series.seriesId,
-      index,
-      subtitle: false,
     );
   };
 
@@ -806,12 +846,6 @@ void registerPlaybackModule() {
   _getIt.registerSingleton<PlaybackArbiter>(audioArbiter);
   manager.setAudioArbiter(audioArbiter);
   wireTrackSelectors(manager, prefs);
-  wireVersionSelector(
-    manager,
-    clientFor: _resolveClientForServerId,
-    isDownloaded: (itemId) async =>
-        await _getIt<OfflineStreamResolver>().resolve(itemId) != null,
-  );
 
   _getIt.registerSingleton<PlaybackManager>(manager);
 

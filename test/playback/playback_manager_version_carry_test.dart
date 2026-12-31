@@ -4,94 +4,12 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonfin/data/models/aggregated_item.dart';
 import 'package:moonfin/di/modules/playback_module.dart';
+import 'package:moonfin/preference/user_preferences.dart';
 import 'package:playback_core/playback_core.dart';
 import 'package:server_core/server_core.dart';
 
+import '../util/fake_player_backend.dart';
 import '../util/media_segment_fakes.dart';
-
-class _Backend extends Fake implements PlayerBackend {
-  final completed = StreamController<bool>.broadcast();
-  Map<String, dynamic> profile = {};
-
-  @override
-  Duration get position => Duration.zero;
-  @override
-  Duration get duration => const Duration(minutes: 45);
-  @override
-  Duration get buffer => Duration.zero;
-  @override
-  bool get isPlaying => true;
-  @override
-  bool get isBuffering => false;
-  @override
-  double get playbackSpeed => 1.0;
-  @override
-  Stream<Duration> get positionStream => const Stream.empty();
-  @override
-  Stream<Duration> get durationStream => const Stream.empty();
-  @override
-  Stream<Duration> get bufferStream => const Stream.empty();
-  @override
-  Stream<bool> get playingStream => const Stream.empty();
-  @override
-  Stream<bool> get bufferingStream => const Stream.empty();
-  @override
-  Stream<bool> get completedStream => completed.stream;
-  @override
-  Stream<Map<String, dynamic>>? get errorStream => null;
-  @override
-  bool get supportsRuntimeTrackSelection => true;
-  @override
-  bool get supportsDirectPlayAudioSwitch => true;
-  @override
-  bool get canRenderBitmapSubtitles => true;
-  @override
-  bool get requiresStartupMediaReadyCheck => false;
-  @override
-  bool get nativelyHandlesStartPosition => true;
-  @override
-  bool get demuxesEmbeddedSubtitles => true;
-  @override
-  bool get decodesHevcOnlyFromOriginalFile => false;
-  @override
-  Map<String, dynamic> getDeviceProfile({
-    bool useProgressiveTranscode = false,
-  }) => {...profile};
-  @override
-  Future<void> play(
-    dynamic mediaItem, {
-    Duration startPosition = Duration.zero,
-  }) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setSubtitleTrack(
-    int trackId, {
-    bool isBitmapSubtitle = false,
-    String? subtitleCodec,
-    bool isExternalSubtitle = false,
-    String? externalSubtitleUrl,
-  }) async {}
-  @override
-  Future<void> disableSubtitleTrack() async {}
-  @override
-  Future<void> waitForTracksReady() async {}
-  @override
-  Future<void> waitForEmbeddedSubtitleCount(int count) async {}
-  @override
-  Future<void> setAudioTrack(int trackId) async {}
-  @override
-  Future<void> addExternalSubtitle(
-    String url, {
-    String? title,
-    String? language,
-    String? codec,
-  }) async {}
-  @override
-  Future<void> setSubtitleRendererMode(SubtitleRendererMode mode) async {}
-  @override
-  void dispose() {}
-}
 
 typedef _Ask = ({String item, String? version, bool pinned, int? audio});
 
@@ -103,6 +21,7 @@ class _Resolver extends MediaStreamResolver {
   final Map<String, List<Map<String, dynamic>>> server;
   final asks = <_Ask>[];
   var transcodes = false;
+  var fails = false;
 
   /// The version played when none is asked for, when it isn't the first.
   final defaults = <String, String>{};
@@ -128,6 +47,7 @@ class _Resolver extends MediaStreamResolver {
       pinned: pinMediaSource,
       audio: audioStreamIndex,
     ));
+    if (fails) throw StateError('no stream');
     final wanted = mediaSourceId ?? defaults[id];
     final source = server[id]!.firstWhere(
       (s) => s['Id'] == wanted,
@@ -232,18 +152,21 @@ void main() {
     'single': [_source('single-a', 'B')],
   };
 
-  late _Backend backend;
+  late FakePlayerBackend backend;
   late _Resolver resolver;
   late _Items items;
   late PlaybackManager manager;
   late Set<String> downloads;
+  late UserPreferences prefs;
+
+  setUp(() async => prefs = await testPrefs());
 
   void start({
     Map<String, List<Map<String, dynamic>>>? on,
     ServerType type = ServerType.emby,
   }) {
     final catalog = on ?? server;
-    backend = _Backend();
+    backend = FakePlayerBackend();
     resolver = _Resolver(catalog);
     items = _Items(catalog);
     downloads = {};
@@ -252,8 +175,9 @@ void main() {
       ..setResolver(resolver);
     addTearDown(manager.dispose);
     final client = _Client(items, type);
-    wireVersionSelector(
+    wireTrackMemory(
       manager,
+      prefs,
       clientFor: (_) => client,
       isDownloaded: (id) async => downloads.contains(id),
     );
@@ -355,10 +279,16 @@ void main() {
       await playB([
         episode('e1', listsSources: false),
         episode('e2', listsSources: false),
+        episode('e3', listsSources: false),
       ]);
       await manager.nextInQueue();
       expect(asks(), [('e2', 'e2-b')]);
       expect(items.asked, ['e2', 'e1']);
+      // The queue keeps the answers.
+      await manager.nextInQueue();
+      await manager.previous();
+      expect(asks().skip(1), [('e3', 'e3-b'), ('e2', 'e2-b')]);
+      expect(items.asked, ['e2', 'e1', 'e3']);
     });
   });
 
@@ -402,13 +332,6 @@ void main() {
       await manager.nextInQueue();
       await manager.nextInQueue();
       expect(asks(), [('other', null), ('movie', null)]);
-    });
-
-    test('for a fresh start of the same show', () async {
-      start();
-      await playB([episode('e1')]);
-      await manager.playItems([episode('e2')]);
-      expect(asks(), [('e2', null)]);
     });
 
     test('for a download, which plays from its own file', () async {
@@ -533,6 +456,43 @@ void main() {
     );
   });
 
+  test('a fresh start of the same show keeps its version', () async {
+    start();
+    await playB([episode('e1')]);
+    await manager.playItems([episode('e2')]);
+    expect(asks(), [('e2', 'e2-b')]);
+  });
+
+  test('what follows a fallback leaves the version of the show', () async {
+    start(
+      on: {
+        ...server,
+        // Nothing here is like B.
+        'odd': [_source('odd-c', 'C 4K'), _source('odd-d', 'D 4K')].map((v) {
+          return {...v, 'MediaStreams': <Map<String, dynamic>>[]};
+        }).toList(),
+        'after': [
+          _source('after-c', 'C 4K'),
+          _source('after-b', 'B'),
+        ],
+      },
+    );
+    await playB([episode('e1'), episode('odd'), episode('after')]);
+    await manager.nextInQueue();
+    await manager.nextInQueue();
+    expect(asks(), [('odd', null), ('after', 'after-c')]);
+    await manager.playItems([episode('e3')]);
+    expect(asks().last, ('e3', 'e3-b'));
+  });
+
+  test('a version named by the caller wins, and becomes the show\'s', () async {
+    start();
+    await playB([episode('e1')]);
+    await manager.playItems([episode('e2')], mediaSourceId: 'e2-a');
+    await manager.playItems([episode('e3')]);
+    expect(asks(), [('e2', 'e2-a'), ('e3', 'e3-a')]);
+  });
+
   group('tracks are matched in the version that plays', () {
     // B lists its tracks the other way round.
     final a = [
@@ -579,7 +539,7 @@ void main() {
     test('when the server plays another than the default', () async {
       start(on: catalog());
       keepSettledTracks();
-      manager.versionSelector = null;
+      manager.startSelector = null;
       resolver.defaults['e2'] = 'e2-b';
       final kept = <(String, int?)>[];
       manager.onAudioTrackChanged = (id, index) => kept.add((id, index));
@@ -591,10 +551,24 @@ void main() {
       expect(kept.last, ('e2', 2));
     });
 
+    test('and are not saved for an item that never started', () async {
+      start(on: catalog());
+      keepSettledTracks();
+      await playB([episode('e1'), episode('e2')]);
+      await manager.changeAudioTrack(2);
+      final kept = <(String, int?)>[];
+      manager.onAudioTrackChanged = (id, index) => kept.add((id, index));
+      resolver.fails = true;
+      await expectLater(manager.nextInQueue(), throwsStateError);
+      resolver.fails = false;
+      await manager.playItems([episode('e2')]);
+      expect(kept, isEmpty);
+    });
+
     test('and a transcode is asked for again with them', () async {
       start(on: catalog());
       keepSettledTracks();
-      manager.versionSelector = null;
+      manager.startSelector = null;
       resolver
         ..defaults['e2'] = 'e2-b'
         ..transcodes = true;

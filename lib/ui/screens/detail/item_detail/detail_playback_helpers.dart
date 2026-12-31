@@ -33,13 +33,6 @@ Map<String, dynamic>? selectedMediaSourceForItem(
   return item.mediaSources.first;
 }
 
-List<Map<String, dynamic>> mediaStreamsForItem(
-  AggregatedItem item,
-  Map<String, dynamic>? mediaSource,
-) {
-  return versionStreams(item, mediaSource);
-}
-
 bool _allowDolbyVisionProfile7ElDirectPlay(UserPreferences prefs) {
   return KnownDefects.shouldAllowDolbyVisionProfile7ElDirectPlay(
     behavior: prefs.get(UserPreferences.dolbyVisionProfile7DirectPlayBehavior),
@@ -132,7 +125,7 @@ Future<bool> _runWithDolbyVisionStartupFallbackPrompt(
 
   for (final item in queue) {
     final selectedSource = selectedMediaSourceForItem(item, mediaSourceId);
-    final streams = mediaStreamsForItem(item, selectedSource);
+    final streams = versionStreams(item, selectedSource);
     for (final stream in streams) {
       if (!needsFallback &&
           HdrStreamCapability.needsDolbyVisionFallback(stream)) {
@@ -578,7 +571,7 @@ String? codecFromStreams(
   AggregatedItem item,
   Map<String, dynamic>? selectedMediaSource,
 ) {
-  final streams = mediaStreamsForItem(item, selectedMediaSource);
+  final streams = versionStreams(item, selectedMediaSource);
   final badges = <String>[];
   // What the item says of itself is its first version's, so it only stands in
   // for that one.
@@ -589,8 +582,7 @@ String? codecFromStreams(
       resolutionFromStreams(streams) ?? (own ? item.videoResolution : null);
   if (res != null) badges.add(res);
   var hdr = hdrBadgesFromStreams(streams);
-  if (hdr.isEmpty &&
-      selectedMediaSource?['Id'] == item.mediaSources.firstOrNull?['Id']) {
+  if (hdr.isEmpty && own) {
     hdr = hdrBadgesFromStreams(item.mediaStreams);
   }
   badges.addAll(hdr);

@@ -24,6 +24,7 @@ import '../services/row_data_source.dart';
 import '../services/series_track_sync.dart';
 import '../repositories/item_mutation_repository.dart';
 import '../repositories/mdblist_repository.dart';
+import '../repositories/offline_repository.dart';
 import '../repositories/tmdb_repository.dart';
 import '../repositories/seerr_repository.dart';
 import '../utils/blocked_ratings.dart';
@@ -31,8 +32,10 @@ import '../utils/episode_cast_utils.dart';
 import '../utils/playlist_utils.dart';
 import '../../preference/seerr_preferences.dart';
 import '../../util/episode_playability.dart';
+import '../../util/season_queue_context.dart';
 import '../../util/seerr_credits.dart';
 import '../../util/trace.dart';
+import '../../util/track_memory.dart';
 import '../services/plugin_sync_service.dart';
 import '../services/user_data_sync.dart';
 import '../services/seerr/seerr_api_models.dart';
@@ -367,6 +370,13 @@ class ItemDetailViewModel extends ChangeNotifier {
   /// progress that the page picked for them.
   String? pickedMediaSourceId;
 
+  /// The version last played or picked here, kept from an earlier visit, or
+  /// the one most like it when that was another episode of the show.
+  String? _savedVersionId;
+
+  /// The version the page is on, or null for the first one listed.
+  String? get shownVersionId => pickedMediaSourceId ?? _savedVersionId;
+
   /// The version whose progress [item] shows, when it isn't the opened item's
   /// own. Only Jellyfin 12 and up has one.
   AggregatedItem? _progressVersion;
@@ -461,11 +471,42 @@ class ItemDetailViewModel extends ChangeNotifier {
   /// collection offers its request.
   SeerrUser? get seerrUser => _seerrUser;
 
+  /// Names the version on screen as the one the next saved number is for.
+  void _saveShownVersion() {
+    final item = _item;
+    if (item == null) return;
+    unawaited(
+      rememberItemVersion(
+        GetIt.instance<UserPreferences>(),
+        item,
+        shownVersionId ?? item.mediaSources.firstOrNull?['Id']?.toString(),
+      ),
+    );
+  }
+
+  /// Shows the version [id], picked in the version selector, and keeps it for
+  /// the next time the item is opened. The page has to load again for it.
+  void pickVersion(String? id) {
+    final item = _item;
+    if (id == null || item == null) return;
+    if (id != (shownVersionId ?? item.mediaSources.firstOrNull?['Id'])) {
+      _selectedAudioIndex = null;
+      _selectedSubtitleIndex = null;
+    }
+    pickedMediaSourceId = id;
+    final prefs = GetIt.instance<UserPreferences>();
+    unawaited(rememberItemVersion(prefs, item, id));
+    final picked = item.mediaSources.where((s) => s['Id'] == id).firstOrNull;
+    if (picked == null || _client.serverType == ServerType.silo) return;
+    unawaited(rememberShowVersion(prefs, item, picked));
+  }
+
   int? _selectedAudioIndex;
   int? get selectedAudioIndex => _selectedAudioIndex;
   set selectedAudioIndex(int? value) {
     if (_selectedAudioIndex != value) {
       _selectedAudioIndex = value;
+      _saveShownVersion();
       GetIt.instance<UserPreferences>().setItemAudioStreamIndex(itemId, value);
       notifyListeners();
     }
@@ -476,6 +517,7 @@ class ItemDetailViewModel extends ChangeNotifier {
   set selectedSubtitleIndex(int? value) {
     if (_selectedSubtitleIndex != value) {
       _selectedSubtitleIndex = value;
+      _saveShownVersion();
       GetIt.instance<UserPreferences>().setItemSubtitleStreamIndex(itemId, value);
       notifyListeners();
     }
@@ -1431,6 +1473,11 @@ class ItemDetailViewModel extends ChangeNotifier {
     }
     notifyListeners();
 
+    final prefs = GetIt.instance<UserPreferences>();
+    var saved = savedTracksOf(
+      prefs,
+      AggregatedItem(id: itemId, serverId: '', rawData: const {}),
+    );
     try {
       final tmdbRef = TmdbItemRef.tryParse(itemId);
       if (tmdbRef?.kind == TmdbItemKind.collection) {
@@ -1518,14 +1565,19 @@ class ItemDetailViewModel extends ChangeNotifier {
         // rather than after it. The check below then answers from its cache.
         if (card != null && gate != null) unawaited(gate.isBlocked(card));
         final data = await _client.itemsApi.getItem(itemId, mediaSourceId: mediaSourceId);
+        final loaded = AggregatedItem(
+          id: itemId,
+          serverId: _serverId ?? _client.baseUrl,
+          rawData: _withProbedSources(data),
+        );
+        saved = savedTracksOf(
+          prefs,
+          loaded,
+          ofShow: hasShowVersion(prefs, loaded) && await _choosesVersion(),
+        );
+        _savedVersionId = saved.versionId;
         await _loadProgressVersion(data);
-        final candidate = _withVersionProgress(
-          AggregatedItem(
-            id: itemId,
-            serverId: _serverId ?? _client.baseUrl,
-            rawData: _withProbedSources(data),
-          ),
-        )!;
+        final candidate = _withVersionProgress(loaded)!;
         // Checked before the item is published and before the secondary loads
         // fan out, so nothing downstream can read the title and nothing goes
         // off fetching episodes for a page that will never be shown. No gate
@@ -1541,11 +1593,11 @@ class ItemDetailViewModel extends ChangeNotifier {
         _item = candidate;
       }
       _lyrics = LyricsData.empty;
-      final prefs = GetIt.instance<UserPreferences>();
-      final savedSubIndex = prefs.getItemSubtitleStreamIndex(itemId);
-      _selectedSubtitleIndex = savedSubIndex == -2 ? null : savedSubIndex;
-      final savedAudioIndex = prefs.getItemAudioStreamIndex(itemId);
-      _selectedAudioIndex = savedAudioIndex == -2 ? null : savedAudioIndex;
+      // Another version than the saved one can be up, picked or in progress.
+      final ofShown =
+          saved.versionId == null || saved.versionId == shownVersionId;
+      _selectedSubtitleIndex = ofShown ? saved.subtitle : null;
+      _selectedAudioIndex = ofShown ? saved.audio : null;
       _isCardCopy = false;
       _state = ItemDetailState.ready;
       notifyListeners();
@@ -1561,6 +1613,16 @@ class ItemDetailViewModel extends ChangeNotifier {
     }
   }
 
+  /// Whether the version is Moonfin's to choose. Silo plans it, and a download
+  /// plays the one it has.
+  Future<bool> _choosesVersion() async {
+    if (_client.serverType == ServerType.silo) return false;
+    final getIt = GetIt.instance;
+    if (!getIt.isRegistered<OfflineRepository>()) return true;
+    final row = await getIt<OfflineRepository>().getItem(itemId);
+    return row?.downloadStatus != 2 || row?.localFilePath == null;
+  }
+
   Future<void> _loadProgressVersion(Map<String, dynamic> data) async {
     final picked = pickedMediaSourceId;
     final version = await _progressVersionOf(data);
@@ -1571,31 +1633,35 @@ class ItemDetailViewModel extends ChangeNotifier {
   }
 
   /// The version of [data] to take the progress from, or null when that's the
-  /// opened item itself. It's the picked version, or else the first one if
-  /// it's in progress, since the server lists that one first.
+  /// opened item itself. It's the picked version, or else the one kept from
+  /// last time if it's in progress, or the first one if that is, since the
+  /// server lists that one first.
   Future<AggregatedItem?> _progressVersionOf(Map<String, dynamic> data) async {
     final picked = pickedMediaSourceId;
     final sources = data['MediaSources'];
     if (sources is! List || sources.length < 2) return null;
     if (!_keepsProgressPerVersion) return null;
-    final id = picked ?? (sources.first as Map)['Id']?.toString();
-    if (id == null || id == itemId) return null;
-    Map<String, dynamic> version;
-    try {
-      version = await _client.itemsApi.getItem(id);
-    } catch (_) {
-      // Without its progress a picked version starts over, rather than from
-      // the opened one's position.
-      version = const {};
+    final saved = _savedVersionId;
+    final first = (sources.first as Map)['Id']?.toString();
+    for (final id in picked != null ? [picked] : {?saved, ?first}) {
+      Map<String, dynamic> version;
+      try {
+        version = id == itemId ? data : await _client.itemsApi.getItem(id);
+      } catch (_) {
+        // Without its progress a picked version starts over, rather than from
+        // the opened one's position.
+        version = const {};
+      }
+      final item = AggregatedItem(
+        id: id,
+        serverId: _serverId ?? _client.baseUrl,
+        rawData: version,
+      );
+      if (picked == null && (item.playbackPositionTicks ?? 0) <= 0) continue;
+      if (id != saved) _savedVersionId = null;
+      return id == itemId ? null : item;
     }
-    final item = AggregatedItem(
-      id: id,
-      serverId: _serverId ?? _client.baseUrl,
-      rawData: version,
-    );
-    return picked == null && (item.playbackPositionTicks ?? 0) <= 0
-        ? null
-        : item;
+    return null;
   }
 
   bool get _keepsProgressPerVersion {
@@ -1714,7 +1780,7 @@ class ItemDetailViewModel extends ChangeNotifier {
     if (sources.length < 2) return;
     final source =
         sources
-            .where((s) => s['Id']?.toString() == pickedMediaSourceId)
+            .where((s) => s['Id']?.toString() == shownVersionId)
             .firstOrNull ??
         sources.first;
     final id = source['Id']?.toString() ?? '';
@@ -1808,12 +1874,14 @@ class ItemDetailViewModel extends ChangeNotifier {
   Future<void> _syncSeriesTrackChoices() async {
     final item = _item;
     if (item == null) return;
+    final prefs = GetIt.instance<UserPreferences>();
     final seriesId = item.type == 'Series' ? item.id : item.seriesId;
     if (seriesId == null || seriesId.isEmpty) return;
     final changed = await syncSeriesTrackChoices(
       _client,
       seriesId,
-      GetIt.instance<UserPreferences>(),
+      prefs,
+      memoryId: showMemoryIdOf(prefs, item),
     );
     if (changed && !_isDisposed) notifyListeners();
   }
@@ -2107,7 +2175,8 @@ class ItemDetailViewModel extends ChangeNotifier {
       final data = await _client.itemsApi.getNextUp(
         seriesId: itemId,
         limit: 1,
-        fields: _episodeOverviewFields,
+        // The one episode a Play here can start as it is.
+        fields: '$kSeasonQueueEpisodeFields,Overview',
       );
       final items = (data['Items'] as List?) ?? [];
       if (items.isNotEmpty) {

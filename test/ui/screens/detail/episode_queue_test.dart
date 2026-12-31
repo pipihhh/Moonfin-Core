@@ -98,4 +98,17 @@ void main() {
       isNull,
     );
   });
+
+  test('stands for an episode by number only when the list lacks its id', () {
+    List<String> entriesOf(List<AggregatedItem> list, AggregatedItem episode) =>
+        [
+          for (final e in list)
+            if (isEntryOf(list, e, episode)) e.id,
+        ];
+    expect(entriesOf(season, _ep('mine', 1, 2)), ['e2']);
+    // This library lists both files of episode 2.
+    final both = [...season, _ep('mine', 1, 2)];
+    expect(entriesOf(both, _ep('mine', 1, 2)), ['mine']);
+    expect(entriesOf(both, season[1]), ['e2']);
+  });
 }

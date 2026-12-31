@@ -11,12 +11,12 @@ import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/viewmodels/item_detail_view_model.dart';
 import 'package:moonfin/preference/user_preferences.dart';
-import 'package:moonfin/ui/screens/detail/item_detail_screen.dart'
-    show mediaStreamsForItem;
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Client extends Mock implements MediaServerClient {}
+
+class _UserLibraryApi extends Mock implements UserLibraryApi {}
 
 class _PluginSyncService extends Mock implements PluginSyncService {}
 
@@ -139,7 +139,7 @@ void main() {
   Map<Object?, List<Object?>> tracks(ItemDetailViewModel vm) => {
     for (final source in vm.item!.mediaSources)
       source['Id']: [
-        for (final s in mediaStreamsForItem(vm.item!, source)) s['Title'],
+        for (final s in versionStreams(vm.item!, source)) s['Title'],
       ],
   };
 
@@ -231,6 +231,41 @@ void main() {
     await vm.load();
     await later();
     expect(playback.asked, isEmpty);
+  });
+
+  test('a version picked by hand is up when the page is opened again', () async {
+    items.item = _episode(const []);
+    final vm = page();
+    await vm.load();
+    vm.selectedSubtitleIndex = 4;
+    vm.pickVersion('mediasource_twin');
+    await vm.load(mediaSourceId: 'mediasource_twin');
+    expect(vm.selectedSubtitleIndex, isNull);
+    vm.selectedAudioIndex = 1;
+
+    var again = page();
+    await again.load();
+    expect(again.shownVersionId, 'mediasource_twin');
+    expect(again.selectedAudioIndex, 1);
+
+    // The server no longer has that version.
+    items.item = _episode(const [], versions: 1);
+    again = page();
+    await again.load();
+    expect(again.shownVersionId, isNull);
+    expect(again.selectedAudioIndex, isNull);
+  });
+
+  test('marking it watched forgets the version and its tracks', () async {
+    final prefs = GetIt.instance<UserPreferences>();
+    final library = _UserLibraryApi();
+    when(() => library.markPlayed(any())).thenAnswer((_) async => {});
+    when(() => client.userLibraryApi).thenReturn(library);
+    await prefs.setItemVersion('mine', 'mediasource_twin');
+    await prefs.setItemAudioStreamIndex('mine', 1);
+    await ItemMutationRepository(client).setPlayed('mine', isPlayed: true);
+    expect(prefs.getItemVersion('mine'), isNull);
+    expect(prefs.getItemAudioStreamIndex('mine'), -2);
   });
 
   test("the item's own streams never stand in for another version", () async {

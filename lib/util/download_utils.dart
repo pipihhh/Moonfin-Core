@@ -10,6 +10,7 @@ import '../data/models/download_quality.dart';
 import '../preference/user_preferences.dart';
 import 'platform_detection.dart';
 import 'playback_track_selection.dart';
+import 'track_memory.dart';
 
 /// Whether download actions may be offered on this device at all.
 ///
@@ -170,7 +171,7 @@ int? transcodeAudioStreamIndex(
   return selectPlaybackAudioIndex(
     audioStreams: streams.where((s) => s['Type'] == 'Audio').toList(),
     prefs: prefs,
-    seriesId: item.seriesId,
+    seriesId: showMemoryIdOf(prefs, item),
     originalLanguage: item.originalLanguage,
     serverAudioIndex: source?['DefaultAudioStreamIndex'],
     session: SessionTrackChoices(explicitAudioIndex: picked),

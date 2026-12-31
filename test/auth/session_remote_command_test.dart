@@ -168,6 +168,8 @@ class _FakeNotifications extends Fake implements DownloadNotificationService {
 /// Records what the remote command asked playback to do.
 class _RecordingManager extends Fake implements PlaybackManager {
   final List<String> calls = [];
+  /// Whether each start named the audio and the subtitle.
+  final namedTracks = <(bool, bool)>[];
   final List<Duration> seeks = [];
 
   double trackedVolume = 100;
@@ -233,6 +235,7 @@ class _RecordingManager extends Fake implements PlaybackManager {
   }) async {
     calls.add('play');
     seeks.add(startPosition);
+    namedTracks.add((audioSelectionExplicit, subtitleSelectionExplicit));
   }
 
   @override
@@ -1011,6 +1014,20 @@ void main() {
       expect(manager.seeks, [Duration.zero, const Duration(minutes: 10)]);
       expect(router.state.uri.path, Destinations.home);
       expect(router.routerDelegate.currentConfiguration.matches.length, 1);
+      await tester.pumpWidget(const SizedBox());
+      receiver.dispose();
+      router.dispose();
+    });
+
+    testWidgets('a PlayNow that names a track means that one', (tester) async {
+      final router = await mountRouter(tester);
+      final receiver = receiverFor(router, clients: _EpisodeClientFactory())
+        ..setActiveSessionForTest('server', 'user');
+      await receiver.handleRemoteCommandForTest(
+        PlayMessage(itemIds: const ['episode'], subtitleStreamIndex: 3),
+      );
+      await tester.pumpAndSettle();
+      expect(manager.namedTracks, [(false, true)]);
       await tester.pumpWidget(const SizedBox());
       receiver.dispose();
       router.dispose();

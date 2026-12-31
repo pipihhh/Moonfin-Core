@@ -169,6 +169,7 @@ import '../../../util/focus/input_mode_tracker.dart';
 import '../../../util/language_matching.dart';
 import '../../../util/media_source_summary.dart';
 import '../../../util/subtitle_track_logic.dart';
+import '../../../util/track_memory.dart';
 import '../../../util/audio_track_logic.dart';
 import '../../../util/detail_track_highlight.dart';
 import '../../../util/artwork_request_size.dart';
@@ -661,7 +662,7 @@ class _ItemDetailScreenState extends State<ItemDetailScreen>
   /// item shows.
   String? get _selectedMediaSourceId => _viewModel.isCardCopy
       ? null
-      : _viewModel.pickedMediaSourceId ??
+      : _viewModel.shownVersionId ??
             _viewModel.item?.mediaSources.firstOrNull?['Id']?.toString();
 
   DetailContentArgs get _contentArgs => DetailContentArgs(

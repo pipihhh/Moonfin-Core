@@ -1486,11 +1486,6 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   @override
   void didUpdateWidget(covariant DetailActionButtons oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedMediaSourceId != widget.selectedMediaSourceId ||
-        oldWidget.itemId != widget.itemId) {
-      _selectedAudioIndex = null;
-      _selectedSubtitleIndex = null;
-    }
     if (oldWidget.itemId != widget.itemId) {
       _availableOffline = false;
       _checkOffline();
@@ -1571,7 +1566,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         !manager.streamsOutdatedFor(item.id)) {
       return resolution.mediaStreams;
     }
-    return mediaStreamsForItem(item, selectedSource);
+    return versionStreams(item, selectedSource);
   }
 
   void _openSubtitleSelector(BuildContext context, AggregatedItem item) {
@@ -1891,7 +1886,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       item,
       widget.selectedMediaSourceId,
     );
-    final mediaStreams = mediaStreamsForItem(item, selectedSource);
+    final mediaStreams = versionStreams(item, selectedSource);
     final subtitleStreams = mediaStreams
         .where((s) => s['Type'] == 'Subtitle')
         .toList();
@@ -3491,39 +3486,57 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     _deleteItemInBackground(viewModel, isPlaylist: false);
   }
 
-  int? _activePlaybackAudioIndex() {
+  /// The player, while it plays the version of the item on screen. The track
+  /// numbers of another version mean nothing here.
+  PlaybackManager? _playerOfShownVersion() {
     final item = widget.viewModel.item;
     if (item == null) return null;
     final manager = GetIt.instance<PlaybackManager>();
-    final queued = manager.queueService.currentItem;
-    if (queued?.id != item.id) return null;
-    return manager.audioStreamIndex;
+    if (manager.queueService.currentItem?.id != item.id) return null;
+    final playing = manager.currentResolution?.mediaSourceId;
+    final shown = selectedMediaSourceForItem(item, widget.selectedMediaSourceId);
+    return item.mediaSources.length < 2 ||
+            playing == null ||
+            playing == shown?['Id']
+        ? manager
+        : null;
   }
 
-  int? _activePlaybackSubtitleIndex() {
-    final item = widget.viewModel.item;
-    if (item == null) return null;
-    final manager = GetIt.instance<PlaybackManager>();
-    final queued = manager.queueService.currentItem;
-    if (queued?.id != item.id) return null;
-    return manager.subtitleStreamIndex;
-  }
+  int? _activePlaybackAudioIndex() => _playerOfShownVersion()?.audioStreamIndex;
+
+  int? _activePlaybackSubtitleIndex() =>
+      _playerOfShownVersion()?.subtitleStreamIndex;
+
+  /// Whether [item] is the page's own, which the version and tracks picked
+  /// here are for.
+  bool _onPage(AggregatedItem item) => item.id == viewModel.item?.id;
+
+  /// The version of [item] a Play starts on: the one shown here for the page's
+  /// own, or the one the player takes from what is remembered for another.
+  String? _versionFor(AggregatedItem item) => _onPage(item)
+      ? widget.selectedMediaSourceId
+      : savedTracksOf(
+          GetIt.instance<UserPreferences>(),
+          item,
+          ofShow: _clientForItem(item).serverType != ServerType.silo,
+        ).versionId;
 
   int? _effectiveAudioStreamIndex(
     List<Map<String, dynamic>> streams, {
     AggregatedItem? item,
   }) {
     final targetItem = item ?? widget.viewModel.item;
+    final ownPicks = item == null || _onPage(item);
     final source = targetItem == null
         ? null
-        : selectedMediaSourceForItem(targetItem, widget.selectedMediaSourceId);
+        : selectedMediaSourceForItem(targetItem, _versionFor(targetItem));
     return highlightedAudioIndex(
       audioStreams: streams.where((s) => s['Type'] == 'Audio').toList(),
-      seriesId: targetItem?.seriesId,
+      item: targetItem,
       originalLanguage: widget.viewModel.item?.originalLanguage,
       serverAudioIndex: source?['DefaultAudioStreamIndex'],
-      selectedIndex: _selectedAudioIndex,
-      activePlaybackIndex: _activePlaybackAudioIndex(),
+      selectedIndex: ownPicks ? _selectedAudioIndex : null,
+      activePlaybackIndex: ownPicks ? _activePlaybackAudioIndex() : null,
     );
   }
 
@@ -3549,7 +3562,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     // Only for the item on screen. Callers naming a different episode want it
     // resolved against that episode's own streams, where an index picked here
     // means nothing.
-    if (item == null && _selectedSubtitleIndex != null) {
+    final ownPicks = item == null || _onPage(item);
+    if (ownPicks && _selectedSubtitleIndex != null) {
       return _selectedSubtitleIndex;
     }
 
@@ -3558,9 +3572,9 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     var subtitleMode = prefs.get(UserPreferences.subtitleMode);
 
     if (targetItem != null) {
-      final seriesId = targetItem.seriesId;
-      if (seriesId != null && seriesId.isNotEmpty) {
-        final seriesSubPref = prefs.getSeriesSubtitlePreference(seriesId);
+      final showId = showMemoryIdOf(prefs, targetItem);
+      if (showId != null) {
+        final seriesSubPref = prefs.getSeriesSubtitlePreference(showId);
         if (seriesSubPref.isNone) {
           return -1;
         } else if (seriesSubPref.isNotEmpty) {
@@ -3575,8 +3589,10 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
 
     return computeEffectiveSubtitleIndex(
       subtitleStreams: subtitleStreams,
-      selectedSubtitleIndex: _selectedSubtitleIndex,
-      activePlaybackSubtitleIndex: _activePlaybackSubtitleIndex(),
+      selectedSubtitleIndex: null,
+      activePlaybackSubtitleIndex: ownPicks
+          ? _activePlaybackSubtitleIndex()
+          : null,
       subtitleMode: subtitleMode,
       preferredLanguage: preferredLanguage,
       fallbackLanguage: prefs.get(UserPreferences.fallbackSubtitleLanguage),
@@ -3960,10 +3976,16 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     return _mapRawItemsForServer(data['Items'], artist.serverId);
   }
 
+  /// What the items of a queue come with, so none of them has to be asked for
+  /// when its turn comes.
+  static const _queueFields = seasonQueueFields;
+
   Future<AggregatedItem> _ensureHydrated(AggregatedItem target) async {
-    if (target.mediaSources.isNotEmpty) {
-      return target;
-    }
+    return target.mediaSources.isNotEmpty ? target : _fullItem(target);
+  }
+
+  /// [target] with all the server knows of it, more than any list carries.
+  Future<AggregatedItem> _fullItem(AggregatedItem target) async {
     try {
       final client = _clientForItem(target);
       final fullData = await client.itemsApi.getItem(target.id);
@@ -4095,7 +4117,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     bool audioSelectionExplicit = false,
     bool subtitleSelectionExplicit = false,
   }) async {
-    final parts = await _additionalPartsFor(target, mediaSourceId);
+    final version = _versionFor(target);
+    final parts = await _additionalPartsFor(target, version);
     final withParts = queueWithAdditionalParts(
       queue,
       startIndex: startIndex,
@@ -4108,7 +4131,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         startPosition: startPosition,
         firstFile: detailRuntimeForItem(
           target,
-          selectedMediaSourceForItem(target, mediaSourceId),
+          selectedMediaSourceForItem(target, version),
         ),
         parts: parts,
       );
@@ -4163,9 +4186,17 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         if (viewModel.episodes.length > 1) {
           return viewModel.episodes;
         }
-        return _loadSeriesEpisodesForShuffle(item, fields: shuffleQueueFields);
+        return _loadSeriesEpisodesForShuffle(item, fields: _queueFields);
       case 'Season':
-        return viewModel.episodes;
+        final episodes = viewModel.episodes;
+        return episodes.isEmpty
+            ? episodes
+            : seasonAsQueue(
+                episodes,
+                episodes.first,
+                seriesId: item.seriesId,
+                seasonId: item.id,
+              );
       case 'BoxSet':
         if (viewModel.collectionItems.length > 1) {
           return viewModel.collectionItems;
@@ -4370,7 +4401,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
             queued.id == pageItem.id &&
             pageItem.mediaSources.isNotEmpty
         ? Future.value(pageItem)
-        : _ensureHydrated(queued);
+        : _fullItem(queued);
     final truncated = _truncateQueueIfImmediateNextUnplayable(
       queue,
       startIndex: index,
@@ -4566,10 +4597,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     bool useExternalPlayer = false,
   }) async {
     final manager = GetIt.instance<PlaybackManager>();
-    // The version and tracks picked on an episode's page are its own, not
-    // those of another episode a layout lists with it.
-    final ownPicks =
-        viewModel.item?.type != 'Episode' || viewModel.item?.id == item.id;
+    final onPage = _onPage(item);
     final mediaStreams = _mediaStreamsForCurrentSelection(item);
     final audioStreams = mediaStreams
         .where((s) => s['Type'] == 'Audio')
@@ -4763,7 +4791,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
               serverId: item.serverId,
               target: targetEpisode,
               airedEpisodes: allEpisodes,
-              fields: episodeQueueFields,
+              fields: _queueFields,
             );
             final (queue: queueEpisodes, index: idx) = queueStartingAt(
               playableSeasonEpisodes,
@@ -4787,7 +4815,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                 context.mounted &&
                 await _shouldForceTranscodeForDolbyVision(context, [
                   selectedEpisode,
-                ]);
+                ], mediaSourceId: _versionFor(selectedEpisode));
             final directAllowed = !dvForceTranscode && !forceTranscode;
 
             final epMediaStreams = _mediaStreamsForCurrentSelection(
@@ -4834,8 +4862,15 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                     ? episodeToCarryOn(episodes) ?? latestRewatch(episodes)
                     : episodes.where((e) => !e.isPlayed).firstOrNull) ??
                 episodes.first;
-            final (queue: queueEpisodes, index: idx) = queueStartingAt(
+            final season = await seasonAsQueue(
               episodes,
+              target,
+              seriesId: item.seriesId,
+              seasonId: item.id,
+            );
+            ensureLaunchStillWanted(launchSession);
+            final (queue: queueEpisodes, index: idx) = queueStartingAt(
+              season.where(isEligibleNextEpisodeCandidate).toList(),
               target,
             );
             final (selectedEpisode, seasonQueue) =
@@ -4855,7 +4890,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                 context.mounted &&
                 await _shouldForceTranscodeForDolbyVision(context, [
                   selectedEpisode,
-                ]);
+                ], mediaSourceId: _versionFor(selectedEpisode));
             final directAllowed = !dvForceTranscode && !forceTranscode;
 
             final epMediaStreams = _mediaStreamsForCurrentSelection(
@@ -4891,36 +4926,24 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
             );
 
           case 'Episode':
-            var episodes = viewModel.episodes;
-            if (episodeIndexIn(episodes, item) < 0) {
-              final seriesId = item.seriesId;
-              // Matches the list on screen, which for an inlined special is the
-              // season being browsed rather than Specials.
-              final seasonId = viewModel.item?.id == item.id
+            // Matches the list on screen, which for an inlined special is the
+            // season being browsed rather than Specials.
+            final fromShownSeason =
+                onPage || episodeIndexIn(viewModel.episodes, item) >= 0;
+            final episodes = await seasonAsQueue(
+              viewModel.episodes,
+              item,
+              seriesId: item.seriesId,
+              seasonId: fromShownSeason
                   ? viewModel.effectiveSeasonId ?? item.seasonId
-                  : item.seasonId ?? viewModel.effectiveSeasonId;
-              if (seriesId != null && seriesId.isNotEmpty) {
-                try {
-                  const episodeQueueFields = 'Overview,RunTimeTicks,UserData';
-                  final client = _clientForItem(item);
-                  final data = await client.itemsApi.getEpisodes(
-                    seriesId,
-                    seasonId: seasonId,
-                    fields: episodeQueueFields,
-                  );
-                  episodes = _mapRawItemsForServer(
-                    data['Items'],
-                    item.serverId,
-                  );
-                } catch (_) {}
-              }
-            }
+                  : item.seasonId ?? viewModel.effectiveSeasonId,
+            );
             ensureLaunchStillWanted(launchSession);
 
             final (queue: playableEpisodes, index: idx) = queueStartingAt(
               [
                 for (final e in episodes)
-                  if (isSameEpisode(e, item) ||
+                  if (isEntryOf(episodes, e, item) ||
                       isEligibleNextEpisodeCandidate(e))
                     e,
               ],
@@ -4953,7 +4976,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                   context.mounted &&
                   await _shouldForceTranscodeForDolbyVision(context, [
                     selectedEpisode,
-                  ], mediaSourceId: widget.selectedMediaSourceId);
+                  ], mediaSourceId: _versionFor(selectedEpisode));
               final directAllowed = !dvForceTranscode && !forceTranscode;
               await _playQueueWithPrerolls(
                 manager,
@@ -4963,13 +4986,13 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                 target: selectedEpisode,
                 startIndex: idx,
                 startPosition: startPosition,
-                audioStreamIndex: ownPicks ? audioStreamIndex : null,
-                subtitleStreamIndex: ownPicks ? subtitleStreamIndex : null,
-                mediaSourceId: ownPicks ? widget.selectedMediaSourceId : null,
+                audioStreamIndex: onPage ? audioStreamIndex : null,
+                subtitleStreamIndex: onPage ? subtitleStreamIndex : null,
+                mediaSourceId: onPage ? widget.selectedMediaSourceId : null,
                 audioSelectionExplicit:
-                    ownPicks && viewModel.selectedAudioIndex != null,
+                    onPage && viewModel.selectedAudioIndex != null,
                 subtitleSelectionExplicit:
-                    ownPicks && viewModel.selectedSubtitleIndex != null,
+                    onPage && viewModel.selectedSubtitleIndex != null,
                 directAllowed: directAllowed,
               );
               break;
@@ -4981,7 +5004,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
             if (viewModel.item?.type == 'BoxSet') {
               final playableQueue = await _loadFolderPlayableItemsForShuffle(
                 viewModel.item!,
-                fields: 'Overview,RunTimeTicks,UserData',
+                fields: _queueFields,
               );
               if (playableQueue.isNotEmpty) {
                 _sortQueueByFlattenedIds(playableQueue, viewModel.flattenedIds);
@@ -4991,7 +5014,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                 if (startIndex >= 0) {
                   ensureLaunchStillWanted(launchSession);
                   var targetItem = playableQueue[startIndex];
-                  targetItem = await _ensureHydrated(targetItem);
+                  targetItem = await _fullItem(targetItem);
                   playableQueue[startIndex] = targetItem;
                   ensureLaunchStillWanted(launchSession);
 
@@ -5007,13 +5030,12 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                   );
                   ensureLaunchStillWanted(launchSession);
 
-                  final selectedMediaSourceId = widget.selectedMediaSourceId;
                   final dvForceTranscode =
                       !isAudio &&
                       context.mounted &&
                       await _shouldForceTranscodeForDolbyVision(context, [
                         targetItem,
-                      ], mediaSourceId: selectedMediaSourceId);
+                      ], mediaSourceId: _versionFor(targetItem));
                   final directAllowed = !dvForceTranscode && !forceTranscode;
 
                   final epMediaStreams =
@@ -5044,11 +5066,6 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                     startPosition: startPosition,
                     audioStreamIndex: epAudioStreamIndex,
                     subtitleStreamIndex: epSubtitleStreamIndex,
-                    mediaSourceId: selectedMediaSourceId,
-                    audioSelectionExplicit:
-                        viewModel.selectedAudioIndex != null,
-                    subtitleSelectionExplicit:
-                        viewModel.selectedSubtitleIndex != null,
                     directAllowed: directAllowed,
                   );
                   break;
@@ -5060,7 +5077,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
           case 'BoxSet':
             final playableQueue = await _loadFolderPlayableItemsForShuffle(
               item,
-              fields: 'Overview,RunTimeTicks,UserData',
+              fields: _queueFields,
             );
             if (playableQueue.isEmpty) {
               if (context.mounted) {
@@ -5084,7 +5101,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
 
             ensureLaunchStillWanted(launchSession);
             var targetItem = playableQueue[startIndex];
-            targetItem = await _ensureHydrated(targetItem);
+            targetItem = await _fullItem(targetItem);
             playableQueue[startIndex] = targetItem;
             ensureLaunchStillWanted(launchSession);
 
@@ -5092,7 +5109,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                 context.mounted &&
                 await _shouldForceTranscodeForDolbyVision(context, [
                   targetItem,
-                ]);
+                ], mediaSourceId: _versionFor(targetItem));
             final directAllowed = !dvForceTranscode && !forceTranscode;
 
             final epMediaStreams = _mediaStreamsForCurrentSelection(targetItem);
@@ -5330,15 +5347,12 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                 : Duration.zero;
             final prerolls = await prerollsFor(item, startPosition);
             ensureLaunchStillWanted(launchSession);
-            final selectedMediaSourceId = ownPicks
-                ? widget.selectedMediaSourceId
-                : null;
             final dvForceTranscode =
                 !isAudio &&
                 context.mounted &&
                 await _shouldForceTranscodeForDolbyVision(context, [
                   item,
-                ], mediaSourceId: selectedMediaSourceId);
+                ], mediaSourceId: _versionFor(item));
             final directAllowed = !dvForceTranscode && !forceTranscode;
             await _playQueueWithPrerolls(
               manager,
@@ -5347,13 +5361,13 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
               prerolls: prerolls,
               target: item,
               startPosition: startPosition,
-              audioStreamIndex: ownPicks ? audioStreamIndex : null,
-              subtitleStreamIndex: ownPicks ? subtitleStreamIndex : null,
-              mediaSourceId: selectedMediaSourceId,
+              audioStreamIndex: onPage ? audioStreamIndex : null,
+              subtitleStreamIndex: onPage ? subtitleStreamIndex : null,
+              mediaSourceId: onPage ? widget.selectedMediaSourceId : null,
               audioSelectionExplicit:
-                  ownPicks && viewModel.selectedAudioIndex != null,
+                  onPage && viewModel.selectedAudioIndex != null,
               subtitleSelectionExplicit:
-                  ownPicks && viewModel.selectedSubtitleIndex != null,
+                  onPage && viewModel.selectedSubtitleIndex != null,
               directAllowed: directAllowed,
             );
         }
@@ -5412,7 +5426,10 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         if (playableQueue.isEmpty || launchGone()) return null;
         shuffled = List<AggregatedItem>.from(playableQueue)..shuffle();
       }
-      shuffled[0] = await _ensureHydrated(shuffled.first);
+      // A season's own list has the sources, though not the rest.
+      shuffled[0] = item.type == 'Season'
+          ? await _fullItem(shuffled.first)
+          : await _ensureHydrated(shuffled.first);
       if (launchGone()) return null;
       final isAudio = shuffled.every((queuedItem) {
         final mediaType = queuedItem.rawData['MediaType'] as String?;
@@ -5502,7 +5519,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
               )
             : _castSelection(
                 episode,
-                mediaSourceId: null,
+                mediaSourceId: _versionFor(episode),
                 pinMediaSource: false,
                 omitDefaultAudio: true,
               ),
@@ -5564,11 +5581,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   List<Map<String, dynamic>> _mediaStreamsForCurrentSelection(
     AggregatedItem item,
   ) {
-    final selectedSource = selectedMediaSourceForItem(
-      item,
-      widget.selectedMediaSourceId,
-    );
-    return mediaStreamsForItem(item, selectedSource);
+    final selectedSource = selectedMediaSourceForItem(item, _versionFor(item));
+    return versionStreams(item, selectedSource);
   }
 
   List<AggregatedItem> _localTrailersFromFeatures(
@@ -5834,21 +5848,12 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       streams: streams,
       selectedIndex: streamIndex,
     );
-    if (pref.isEmpty) return;
-    final prefs = GetIt.instance<UserPreferences>();
-    // The season's list can file its episodes under another id of the show,
-    // and the episodes that play next go by that one.
-    final seriesIds = {
-      ?item.seriesId,
-      for (final episode in viewModel.episodes)
-        if (isSameShow(item, episode)) ?episode.seriesId,
-    };
-    for (final id in seriesIds) {
-      if (id.isEmpty) continue;
-      await (audio
-          ? prefs.setSeriesAudioPreference(id, pref)
-          : prefs.setSeriesSubtitlePreference(id, pref));
-    }
+    await rememberShowTrack(
+      GetIt.instance<UserPreferences>(),
+      item,
+      pref,
+      audio: audio,
+    );
   }
 
   bool _canDownloadRemoteSubtitles(AggregatedItem item) {
@@ -5883,7 +5888,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       client: client,
       item: currentItem,
       existingIndexes: existingIndexes,
-      streamsOf: (refreshed) => mediaStreamsForItem(
+      streamsOf: (refreshed) => versionStreams(
         refreshed,
         selectedMediaSourceForItem(refreshed, widget.selectedMediaSourceId),
       ),
@@ -6165,7 +6170,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     );
     if (result != null && result < sources.length) {
       final id = sources[result]['Id']?.toString();
-      widget.viewModel.pickedMediaSourceId = id;
+      widget.viewModel.pickVersion(id);
       widget.onSelectedMediaSourceChanged(id);
     }
   }
