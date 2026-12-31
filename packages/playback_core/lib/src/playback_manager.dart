@@ -171,6 +171,10 @@ class PlaybackManager implements AudioOwnable {
   static const _defaultMediaReadyTimeout = Duration(seconds: 60);
   static const _onlineStartupReadyTimeout = Duration(seconds: 15);
 
+  /// How long the next item may wait on [versionSelector], which can ask the
+  /// server for its versions.
+  static const _versionSelectorTimeout = Duration(seconds: 5);
+
   PlayerBackend? _backend;
   MediaStreamResolver? _resolver;
   PlayerService? _service;
@@ -224,6 +228,16 @@ class PlaybackManager implements AudioOwnable {
   int? Function(List<Map<String, dynamic>> audioStreams, int? explicitIndex, int? serverIndex)? audioTrackSelector;
   int? Function(List<Map<String, dynamic>> subtitleStreams, List<Map<String, dynamic>> audioStreams, int? explicitIndex)? subtitleTrackSelector;
   int? Function(String itemId, List<Map<String, dynamic>> subtitleStreams)? secondarySubtitleTrackSelector;
+
+  /// Picks the version (a `MediaSource`) of the item about to play that is
+  /// most like the one that played before it, or null for the server's
+  /// default. Asked when the queue moves on, before the stream is resolved.
+  Future<Map<String, dynamic>?> Function(
+    dynamic previousItem,
+    StreamResolutionResult previousStream,
+    dynamic item,
+  )?
+  versionSelector;
   Future<void> Function(String itemId, int streamIndex, Map<String, dynamic>? stream)? onSecondarySubtitleTrackSelected;
   final QueueService queueService = QueueService();
   final PlayerState state = PlayerState();
@@ -262,6 +276,10 @@ class PlaybackManager implements AudioOwnable {
   String? _pinnedMediaSourceId;
   bool get _mediaSourcePinned =>
       _pinnedMediaSourceId != null && _pinnedMediaSourceId == _mediaSourceId;
+
+  /// The last item that got a stream, and that stream, kept past its stop so
+  /// the item after it can play the same version.
+  ({dynamic item, StreamResolutionResult stream})? _lastVersion;
 
   String? _lastItemId;
   String? _lastExplicitAudioLanguage;
@@ -3193,6 +3211,7 @@ class PlaybackManager implements AudioOwnable {
     _vetoedAudioCodecs.clear();
     if (!carryTrackSelections) {
       _lastItemId = null;
+      _lastVersion = null;
       _lastExplicitAudioLanguage = null;
       _lastExplicitAudioIndex = null;
       _lastExplicitAudioTitle = null;
@@ -3441,10 +3460,6 @@ class PlaybackManager implements AudioOwnable {
       _secondarySubtitleDelaySeconds = 0;
     }
     final appliedOverrides = _applyPendingItemOverridesIfNeeded(itemId);
-    if (!appliedOverrides && changedItem) {
-      _translateTrackSelectionsForNewItem(item);
-    }
-    _lastItemId = itemId;
     _lastPlayedItem = item;
     _preFetchNextSeasonIfNeeded();
 
@@ -3456,6 +3471,43 @@ class PlaybackManager implements AudioOwnable {
         backend: _traceBackendName(_backend),
       ),
     );
+
+    // A version carried over from the item before, not a pick of the viewer's.
+    Map<String, dynamic>? carriedVersion;
+    var tracksListed = false;
+    final movedOn = !appliedOverrides && changedItem;
+    if (movedOn) {
+      final previous = _lastVersion;
+      final selector = versionSelector;
+      // A group (SyncPlay, a watch party) decides what its members play.
+      if (previous != null &&
+          selector != null &&
+          _mediaSourceId == null &&
+          !hasTransportInterceptor) {
+        try {
+          carriedVersion = await selector(
+            previous.item,
+            previous.stream,
+            item,
+          ).timeout(_versionSelectorTimeout);
+        } catch (e) {
+          _diagnosticLogger?.call(
+            "Choosing the version failed, playing the server's default: $e",
+          );
+        }
+        if (sessionToken != _playbackSessionToken) return;
+        _mediaSourceId = carriedVersion?['Id']?.toString();
+      }
+      tracksListed = _translateTrackSelectionsForNewItem(
+        item,
+        carriedVersion == null
+            ? _extractMediaStreams(item)
+            : _extractMediaStreams(carriedVersion),
+      );
+    }
+    // Only now, so an item overtaken while its version was chosen counts as a
+    // new one when it is asked for again.
+    _lastItemId = itemId;
     _externalSubsLoaded = null;
 
     await _resetSubtitleRendererMode();
@@ -3516,6 +3568,9 @@ class PlaybackManager implements AudioOwnable {
       }
     }
 
+    // Whether the tracks changed since the stream was last asked for.
+    var tracksMoved = false;
+
     // The stream a replan moves from: the one asked for, then each one a
     // replan here returns, since the server's session now plays that.
     var replanBase = replanFrom;
@@ -3523,6 +3578,7 @@ class PlaybackManager implements AudioOwnable {
       int? cap, {
       bool originalFile = false,
     }) async {
+      tracksMoved = false;
       final base = replanBase;
       final replanner = _replannerFor(base);
       if (base != null && replanner != null) {
@@ -3668,6 +3724,22 @@ class PlaybackManager implements AudioOwnable {
     }
     autoPlay = autoPlayIntent?.call() ?? autoPlay;
 
+    // The tracks were matched before it was known which version plays, or
+    // couldn't be, since an unprobed one lists none until now. Indices from
+    // another version mean nothing in this one, so they're matched again.
+    final hasPick =
+        _lastExplicitAudioLanguage != null ||
+        _lastExplicitSubtitleLanguage != null;
+    if (movedOn &&
+        hasPick &&
+        (!tracksListed ||
+            (resolution.mediaSourceId != carriedVersion?['Id']?.toString() &&
+                MediaStreamResolver.staticMediaSourceIds(item).length != 1))) {
+      final asked = (_audioStreamIndex, _subtitleStreamIndex);
+      _translateTrackSelectionsForNewItem(item, resolution.mediaStreams);
+      tracksMoved = asked != (_audioStreamIndex, _subtitleStreamIndex);
+    }
+
     // Unless the request names the source as well, the server judges the
     // audio by its own default track whatever track was asked for, and with
     // none asked for it can direct play without checking the audio at all.
@@ -3676,7 +3748,8 @@ class PlaybackManager implements AudioOwnable {
     // alone, since asking again would open a second one.
     final requestedAudioIndex =
         _audioStreamIndex ?? resolution.selectedAudioStreamIndex;
-    if (_mediaSourceId == null &&
+    if ((_mediaSourceId == null ||
+            (carriedVersion != null && _audioStreamIndex == null)) &&
         requestedAudioIndex != null &&
         resolution.liveStreamId == null &&
         {requestedAudioIndex, resolution.selectedAudioStreamIndex}.any(
@@ -3806,7 +3879,8 @@ class PlaybackManager implements AudioOwnable {
       }
     }
 
-    bool needsReResolve = false;
+    bool needsReResolve =
+        tracksMoved && resolution.playMethod == StreamPlayMethod.transcode;
 
     final audioStreams = resolution.mediaStreams.where((s) => s['Type'] == 'Audio').toList();
     final subtitleStreams = resolution.mediaStreams.where((s) => s['Type'] == 'Subtitle').toList();
@@ -3914,6 +3988,7 @@ class PlaybackManager implements AudioOwnable {
     _streamsOutdatedItemId = null;
     _lastPlaybackItem = item;
     _lastPlaybackResolution = resolution;
+    _lastVersion = (item: item, stream: resolution);
     _mediaSourceId = resolution.mediaSourceId;
     _itemKnownDuration = _resolvedItemDuration(item, resolution.mediaSourceId);
 
@@ -6055,6 +6130,7 @@ class PlaybackManager implements AudioOwnable {
     _deferredStartPosition = Duration.zero;
     _deferPlaybackToExternalPlayer = false;
     _lastItemId = null;
+    _lastVersion = null;
     _secondarySubtitleStreamIndex = null;
     _secondarySubtitleDelaySeconds = 0;
     _lastExplicitAudioLanguage = null;
@@ -6354,8 +6430,12 @@ class PlaybackManager implements AudioOwnable {
     );
   }
 
-  void _translateTrackSelectionsForNewItem(dynamic item) {
-    final newStreams = _extractMediaStreams(item);
+  /// Moves the viewer's picks onto [newStreams], the tracks of the version of
+  /// [item] about to play. False when none are listed to match against.
+  bool _translateTrackSelectionsForNewItem(
+    dynamic item,
+    List<Map<String, dynamic>> newStreams,
+  ) {
     if (newStreams.isEmpty) {
       _audioStreamIndex = null;
       if (_lastExplicitSubtitleEnabled == false) {
@@ -6363,7 +6443,7 @@ class PlaybackManager implements AudioOwnable {
       } else {
         _subtitleStreamIndex = null;
       }
-      return;
+      return false;
     }
 
     if (_lastExplicitAudioLanguage != null) {
@@ -6391,6 +6471,7 @@ class PlaybackManager implements AudioOwnable {
       onSubtitleTrackChanged?.call(itemId, _subtitleStreamIndex != null && _subtitleStreamIndex! >= 0 ? _subtitleStreamIndex : null);
       onAudioTrackChanged?.call(itemId, _audioStreamIndex != null && _audioStreamIndex! >= 0 ? _audioStreamIndex : null);
     }
+    return true;
   }
 }
 
@@ -6561,20 +6642,23 @@ int? _matchStreamIndexByLanguage(
         .toList();
     if (sameKind.isNotEmpty) candidates = sameKind;
   }
-  // Tier 1: exact index that also language-matches.
+  // Tier 1: same track name that language-matches. It comes before the index,
+  // which another track of the language can hold in the next file.
+  if (preferredTitle != null && preferredTitle.isNotEmpty) {
+    final normTitle = preferredTitle.trim().toLowerCase();
+    final named = candidates
+        .where(
+          (s) =>
+              _languagesMatch(s, lang) &&
+              _extractTrackTitle(s)?.trim().toLowerCase() == normTitle,
+        )
+        .toList();
+    if (named.isNotEmpty) candidates = named;
+  }
+  // Tier 2: exact index that also language-matches.
   if (preferredIndex != null) {
     final i = candidates.indexWhere(
       (s) => s['Index'] == preferredIndex && _languagesMatch(s, lang),
-    );
-    if (i >= 0) return candidates[i]['Index'] as int?;
-  }
-  // Tier 2: same track name that language-matches (handles track-number shifts).
-  if (preferredTitle != null && preferredTitle.isNotEmpty) {
-    final normTitle = preferredTitle.trim().toLowerCase();
-    final i = candidates.indexWhere(
-      (s) =>
-          _languagesMatch(s, lang) &&
-          _extractTrackTitle(s)?.trim().toLowerCase() == normTitle,
     );
     if (i >= 0) return candidates[i]['Index'] as int?;
   }

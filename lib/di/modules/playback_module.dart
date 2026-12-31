@@ -9,6 +9,7 @@ import 'package:playback_plex/playback_plex.dart';
 import 'package:server_core/server_core.dart';
 
 import '../../data/models/aggregated_item.dart';
+import '../../data/offline/connectivity_aware_media_server_client.dart';
 import '../../data/repositories/offline_repository.dart';
 import '../../data/services/audiobook_bookmarks_service.dart';
 import '../../data/services/audiobook_notes_service.dart';
@@ -57,6 +58,8 @@ import '../../util/season_queue_context.dart';
 import '../../util/subtitle_track_logic.dart';
 import '../../util/playback_track_selection.dart';
 import '../../util/secondary_subtitle_track_selection.dart';
+import '../../util/media_source_summary.dart';
+import '../../util/version_match.dart';
 
 final _getIt = GetIt.instance;
 
@@ -138,6 +141,67 @@ void wireTrackSelectors(PlaybackManager manager, UserPreferences prefs) {
   };
 }
 
+/// Has [manager] keep to the version the viewer is watching when it moves to
+/// another episode of the same show.
+@visibleForTesting
+void wireVersionSelector(
+  PlaybackManager manager, {
+  required MediaServerClient? Function(String serverId) clientFor,
+  required Future<bool> Function(String itemId) isDownloaded,
+}) {
+  manager.versionSelector = (previous, stream, item) async {
+    if (previous is! AggregatedItem || item is! AggregatedItem) return null;
+    if (!_isEpisodeQueueItem(previous) || !_isEpisodeQueueItem(item)) {
+      return null;
+    }
+    if (item.serverId != previous.serverId || !_sameShow(previous, item)) {
+      return null;
+    }
+    final client = clientFor(item.serverId);
+    // Silo plans the version along with the rest of the stream.
+    if (client == null || client.serverType == ServerType.silo) return null;
+    // Naming a version other than the downloaded one would stream it instead,
+    // or fail with the server out of reach.
+    final playsDownload =
+        !manager.streamsFromServer || shouldUseOfflineCatalog();
+    if (playsDownload && await isDownloaded(item.id)) return null;
+
+    // A queue built from a list can hold episodes without their versions.
+    Future<List<Map<String, dynamic>>> versionsOf(AggregatedItem episode) async =>
+        episode.mediaSources.isNotEmpty
+        ? episode.mediaSources
+        : AggregatedItem(
+            id: episode.id,
+            serverId: episode.serverId,
+            rawData: await client.itemsApi.getItem(
+              episode.id,
+              fields: 'MediaSources,MediaStreams',
+            ),
+          ).mediaSources;
+
+    final versions = await versionsOf(item);
+    if (versions.length < 2) return null;
+    final listed = await versionsOf(previous);
+    // A source the server probed on the way comes back under another id, which
+    // only an episode with a single version can still be recognised by.
+    final played =
+        listed.where((v) => v['Id'] == stream.mediaSourceId).firstOrNull ??
+        (listed.length == 1 ? listed.first : const <String, dynamic>{});
+    return matchVersion(
+      from: previous,
+      playing: {
+        ...played,
+        'Bitrate': played['Bitrate'] ?? stream.sourceBitrate,
+        // An unprobed version lists no streams until it plays.
+        if (mediaSourceStreams(played).isEmpty)
+          'MediaStreams': stream.mediaStreams,
+      },
+      to: item,
+      versions: versions,
+    );
+  };
+}
+
 /// Why this client refuses to direct play [resolution], or null when it does
 /// not. Named rather than boolean because a client-side refusal leaves the
 /// server's transcodingReasons empty, and a report with no reason at all was
@@ -210,6 +274,13 @@ bool _hasUnsupportedDolbyVisionProfile(StreamResolutionResult resolution) {
 bool _isEpisodeQueueItem(AggregatedItem item) {
   final type = item.type?.trim().toLowerCase();
   return type == 'episode';
+}
+
+/// The versions of a show can sit in libraries of their own, and then one
+/// episode carries another series id than the next, under the same name.
+bool _sameShow(AggregatedItem a, AggregatedItem b) {
+  bool same(String? x, String? y) => x != null && x.isNotEmpty && x == y;
+  return same(a.seriesId, b.seriesId) || same(a.seriesName, b.seriesName);
 }
 
 MediaServerClient? _resolveClientForServerId(String serverId) {
@@ -725,6 +796,12 @@ void registerPlaybackModule() {
   _getIt.registerSingleton<PlaybackArbiter>(audioArbiter);
   manager.setAudioArbiter(audioArbiter);
   wireTrackSelectors(manager, prefs);
+  wireVersionSelector(
+    manager,
+    clientFor: _resolveClientForServerId,
+    isDownloaded: (itemId) async =>
+        await _getIt<OfflineStreamResolver>().resolve(itemId) != null,
+  );
 
   _getIt.registerSingleton<PlaybackManager>(manager);
 
