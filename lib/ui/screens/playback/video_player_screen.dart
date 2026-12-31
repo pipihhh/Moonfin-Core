@@ -38,6 +38,7 @@ import '../../widgets/playback/seek_icons.dart';
 import '../../widgets/playback/track_picker.dart';
 import '../../widgets/playback/trickplay.dart';
 import '../../widgets/playback/trickplay_tile_image.dart';
+import '../../widgets/playback/watching_progress_bar.dart';
 
 import '../../../playback/html_video_backend.dart';
 import '../../../playback/aether_backend.dart';
@@ -91,6 +92,7 @@ import '../../widgets/remote_play_to_session_dialog.dart';
 import '../../widgets/track_selector_dialog.dart';
 import '../../widgets/playback/player_loading_overlay.dart';
 import '../../widgets/playback/chapter_marker_track.dart';
+import '../../widgets/playback/hide_countdown_pill.dart';
 import '../../widgets/playback/skip_segment_overlay.dart';
 import '../../widgets/playback/next_up_overlay.dart';
 import '../../widgets/playback/still_watching_dialog.dart';
@@ -345,6 +347,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _controlsVisible = true;
   bool _subtitleDelayOpen = false;
   Timer? _hideTimer;
+  final _hideCountdown = ValueNotifier<HideCountdown?>(null);
   bool _displayPlaying = false;
   Timer? _displayPlayingDebounce;
   Timer? _endsAtTicker;
@@ -731,7 +734,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   void _syncPrerollOsdState() {
     if (!_isCurrentPreroll) return;
-    _hideTimer?.cancel();
+    _cancelHide();
     if (!_controlsVisible && !_isOsdLocked) return;
     setState(() {
       _controlsVisible = false;
@@ -1104,7 +1107,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         }
       });
       if (isPreroll) {
-        _hideTimer?.cancel();
+        _cancelHide();
       }
     });
 
@@ -1224,7 +1227,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
     _cancelTemporarySpeed();
     _endHeldSeek();
-    _hideTimer?.cancel();
+    _cancelHide();
+    _hideCountdown.dispose();
     _skipSegmentAutoHideTimer?.cancel();
     _cinemaSkipDurationSub?.cancel();
     _cinemaSkip.removeListener(_onCinemaSkipChanged);
@@ -2577,7 +2581,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _skipTo = skipTo;
         _controlsVisible = false;
       });
-      _hideTimer?.cancel();
+      _cancelHide();
       _scheduleSkipSegmentAutoHide();
       _focusTvSkipSegment();
     } else if (result.isNone && _skipSegment != null) {
@@ -2646,7 +2650,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _skipSegment = null;
       _skipTo = null;
     });
-    _hideTimer?.cancel();
+    _cancelHide();
     _focusNextUpPlay();
   }
 
@@ -2729,7 +2733,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _skipSegment = null;
       _skipTo = null;
     });
-    _hideTimer?.cancel();
+    _cancelHide();
     _focusNextUpPlay();
   }
 
@@ -3103,18 +3107,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   void _scheduleHide({Duration? delay}) {
     _hideTimer?.cancel();
     final hideDelay = delay ?? _prefs.resolveControlsHideDelay();
+    _hideCountdown.value = HideCountdown(hideDelay);
     _hideTimer = Timer(hideDelay, () {
       if (!mounted) return;
       // Closing a dialog gives focus back to the button that opened it, so the
-      // controls stay up while one is open.
+      // controls stay up while one is open. A paused description asks for no
+      // delay at all, which would check again without a break.
       if (_routeCovered) {
-        _scheduleHide(delay: hideDelay);
+        _scheduleHide();
         return;
       }
-      if (!_state.isPlaying && !_hasPausedDescriptionCard) return;
+      _hideCountdown.value = null;
+      if (!_hideTimerHides) return;
       setState(() => _controlsVisible = false);
     });
   }
+
+  void _cancelHide() {
+    _hideTimer?.cancel();
+    _hideCountdown.value = null;
+  }
+
+  /// Whether the timer running out hides the controls. Paused, they stay up
+  /// until playback starts it again.
+  bool get _hideTimerHides => _state.isPlaying || _hasPausedDescriptionCard;
 
   bool get _kidsMode => _prefs.get(UserPreferences.kidsModeEnabled);
 
@@ -3240,7 +3256,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       return;
     }
     if (_controlsVisible) {
-      _hideTimer?.cancel();
+      _cancelHide();
       setState(() => _controlsVisible = false);
     } else {
       _showControls();
@@ -3279,7 +3295,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
     if (_controlsVisible) {
       _suppressBackNavigation(duration: const Duration(milliseconds: 500));
-      _hideTimer?.cancel();
+      _cancelHide();
       setState(() => _controlsVisible = false);
       return true;
     }
@@ -4470,6 +4486,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                           child: ColoredBox(color: Colors.black),
                         ),
                       _buildPausedDescriptionOverlay(),
+                      if (_prefs.get(UserPreferences.showWatchingProgress))
+                        _buildWatchingProgress(),
                       if (_controlsVisible &&
                           !_isOsdLocked &&
                           !hideOsdForPreroll)
@@ -4517,6 +4535,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                                       ),
                                     _buildBottomOverlay(context),
                                   ],
+                                  _buildHideCountdown(context),
                                 ],
                               ),
                             ),
@@ -5309,7 +5328,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 _prefs.get(UserPreferences.osdLockEnabled))
               IconButton(
                 onPressed: () {
-                  _hideTimer?.cancel();
+                  _cancelHide();
                   setState(() {
                     _controlsVisible = false;
                     _isOsdLocked = true;
@@ -5608,6 +5627,56 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
   }
 
+  /// Sits in the empty strip under the buttons, on its own layer, so it takes
+  /// no room from them.
+  Widget _buildHideCountdown(BuildContext context) => Positioned(
+    left: 0,
+    right: 0,
+    bottom: MediaQuery.paddingOf(context).bottom + 6,
+    child: Center(
+      child: StreamBuilder<bool>(
+        stream: _state.playingStream,
+        initialData: _state.isPlaying,
+        builder: (_, _) => HideCountdownPill(
+          countdown: _hideCountdown,
+          active: _hideTimerHides && !_routeCovered,
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildWatchingProgress() => Positioned(
+    left: 0,
+    right: 0,
+    bottom: 0,
+    child: _dimForHdr(
+      WatchingProgressBar(
+        visible: _watchingProgressVisible,
+        positionStream: _state.positionStream,
+        durationStream: _state.durationStream,
+        progress: () {
+          final duration = _state.duration.inMilliseconds;
+          if (duration <= 0) return null;
+          final position = _isSeeking
+              ? _seekValue
+              : _transportPosition.inMilliseconds;
+          return position / duration;
+        },
+      ),
+    ),
+  );
+
+  /// Only over the picture itself, not while something else has the screen.
+  bool get _watchingProgressVisible =>
+      !_controlsVisible &&
+      !_isOsdLocked &&
+      !_isCurrentPreroll &&
+      !_showNextUp &&
+      !_isInBrowserPiP &&
+      !_isRestoringPosition &&
+      _bringupState.phase == PlaybackBringupPhase.ready &&
+      (_isPlayingShown || !_hasPausedDescriptionCard);
+
   /// The time slots can show the clock, so the once-a-second tick rebuilds
   /// just the seek bar, not the whole player.
   Widget _buildSeekbar() => ValueListenableBuilder<int>(
@@ -5845,7 +5914,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             _isSeeking = true;
             _seekValue = v;
           });
-          _hideTimer?.cancel();
+          _cancelHide();
         },
         onChanged: (v) {
           _suppressSeekPrompts(

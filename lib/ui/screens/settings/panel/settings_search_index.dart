@@ -1821,6 +1821,13 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
       subtitle: l10n.showChapterMarkersDescription,
       keywords: ['seek bar', 'seekbar', 'progress bar', 'chapters', 'marks'],
     ),
+    if (!useNativeApplePlayer())
+      video.leaf(
+        'showWatchingProgress',
+        l10n.showWatchingProgress,
+        subtitle: l10n.showWatchingProgressDescription,
+        keywords: ['progress bar', 'thin', 'bottom', 'controls hidden'],
+      ),
     if (PlatformDetection.useMobileUi) ...[
       video.leaf(
         'osdLockEnabled',

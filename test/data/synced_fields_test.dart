@@ -336,6 +336,7 @@ void main() {
     'showServerMessagesButton',
     'showShuffleButton',
     'showSyncPlayButton',
+    'showWatchingProgress',
     'shuffleContentType',
     'sinceYouWatched1Enabled',
     'sinceYouWatched2Enabled',

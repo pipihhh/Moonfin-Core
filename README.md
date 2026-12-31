@@ -88,7 +88,7 @@ If a Silo server has a newer API than your version of Moonfin, Moonfin won't con
 - **Smart Search** that finds titles from a plain sentence, **poster labels** like 4K and HDR, and a **Calendar** of what's coming up in Sonarr and Radarr with reminders on phones and tablets, all served by the Moonbase plugin.
 - **Live TV and DVR** with a program guide, rewind on channels that keep a rewind window, a quick channel changer on TV, automatic recovery when a channel stalls, and recording management that can keep your recordings apart from everyone else's.
 - **Client certificates (mTLS)** for servers that require one, with a page you open on your phone to send the certificate to a TV.
-- **Trickplay scrubbing** as a single thumbnail, a filmstrip, or full screen, on both Jellyfin and Emby.
+- **Trickplay scrubbing** as a single thumbnail, a filmstrip, or full screen, on both Jellyfin and Emby, and a thin progress bar that stays while you watch.
 - **Cinema Mode and segment skipping** for pre-rolls, intros, credits, and SponsorBlock.
 - **Casting and remote control** over Google Cast, DLNA, and AirPlay. Other Jellyfin apps can steer Moonfin too.
 - **Phone remote and typing** for the TV app. Scan a code once from Settings > General or the TV keyboard, and a web page on your phone becomes a remote and a keyboard for the TV whenever both are on the same Wi-Fi. No app needed on the phone.

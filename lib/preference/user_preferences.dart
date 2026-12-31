@@ -664,6 +664,7 @@ class UserPreferences extends ChangeNotifier {
     'pref_watch_party_service',
     'showChapterMarkers',
     'showDescriptionOnPause',
+    'showWatchingProgress',
     'since_you_watched_1_enabled',
     'since_you_watched_2_enabled',
     'since_you_watched_3_enabled',
@@ -3622,6 +3623,12 @@ class UserPreferences extends ChangeNotifier {
   static final showChapterMarkers = Preference(
     key: 'showChapterMarkers',
     defaultValue: false,
+  );
+
+  /// A thin progress bar along the bottom edge while the controls are hidden.
+  static final showWatchingProgress = Preference(
+    key: 'showWatchingProgress',
+    defaultValue: true,
   );
   static final playerSwipeGestures = Preference(
     key: 'playerSwipeGestures',

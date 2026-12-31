@@ -206,6 +206,18 @@ class _VideoPlaybackScreen extends StatelessWidget {
                 subtitle: l10n.showChapterMarkersDescription,
                 icon: Icons.straighten,
               ),
+              // The native Apple player doesn't draw it.
+              ListenableBuilder(
+                listenable: prefs,
+                builder: (context, _) => useNativeApplePlayer()
+                    ? const SizedBox.shrink()
+                    : SwitchPreferenceTile(
+                        preference: UserPreferences.showWatchingProgress,
+                        title: l10n.showWatchingProgress,
+                        subtitle: l10n.showWatchingProgressDescription,
+                        icon: Icons.linear_scale,
+                      ),
+              ),
               if (PlatformDetection.useMobileUi) ...[
                 SwitchPreferenceTile(
                   preference: UserPreferences.osdLockEnabled,

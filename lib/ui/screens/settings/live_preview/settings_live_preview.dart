@@ -52,6 +52,7 @@ import '../../../widgets/playback/player_logo.dart';
 import '../../../widgets/playback/seek_icons.dart';
 import '../../../widgets/playback/skip_segment_overlay.dart';
 import '../../../widgets/playback/trickplay.dart';
+import '../../../widgets/playback/watching_progress_bar.dart';
 import '../../../widgets/player_volume_control.dart';
 import '../../../widgets/seasonal/seasonal_effects.dart';
 import '../../../widgets/settings/settings_preview_scope.dart';
@@ -781,10 +782,10 @@ const _sampleOutro = MediaSegment(
 
 /// The player over a sample episode: its controls up mid-episode for the zoom
 /// mode, the buttons and the time labels, playing with the controls hidden for
-/// the subtitle look, the paused description for its own setting, the intro
-/// prompt at the start, the outro's over the credits and Next Up at the end.
-/// The loading animation settings get the player before the stream starts
-/// and the trickplay ones get it mid-seek.
+/// the subtitle look and the progress bar kept while watching, the paused
+/// description for its own setting, the intro prompt at the start, the outro's
+/// over the credits and Next Up at the end. The loading animation settings get
+/// the player before the stream starts and the trickplay ones get it mid-seek.
 class SettingsPlayerPreview extends StatelessWidget {
   final String? focusedKey;
 
@@ -816,6 +817,7 @@ class SettingsPlayerPreview extends StatelessWidget {
       'pref_show_next_air_date' ||
       'pref_date_format' => _PlayerMoment.end,
       'showDescriptionOnPause' => _PlayerMoment.paused,
+      'showWatchingProgress' => _PlayerMoment.watching,
       'show_loading_animation_text' => _PlayerMoment.loading,
       final key? when key.startsWith('loading_animation_') =>
         _PlayerMoment.loading,
@@ -1030,6 +1032,18 @@ class SettingsPlayerPreview extends StatelessWidget {
                   ),
                 ),
               ],
+              if (focusedKey == UserPreferences.showWatchingProgress.key &&
+                  previewValue(context, UserPreferences.showWatchingProgress))
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: WatchingProgressBar(
+                    progress: () =>
+                        position.inMilliseconds /
+                        _trickplayRuntime.inMilliseconds,
+                  ),
+                ),
               if (controls)
                 _PlayerControls(
                   item: item,

@@ -31,8 +31,10 @@ import 'package:moonfin/ui/screens/playback/video_player_screen.dart';
 import 'package:moonfin/ui/screens/playback/video_queue_panel.dart';
 import 'package:moonfin/ui/screensaver/screensaver_controller.dart';
 import 'package:moonfin/ui/widgets/marquee_text.dart';
+import 'package:moonfin/ui/widgets/playback/hide_countdown_pill.dart';
 import 'package:moonfin/ui/widgets/playback/next_up_overlay.dart';
 import 'package:moonfin/ui/widgets/playback/skip_segment_overlay.dart';
+import 'package:moonfin/ui/widgets/playback/watching_progress_bar.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:moonfin/watch_party/silo_watch_party_manager.dart';
 
@@ -2502,6 +2504,433 @@ void main() {
       expect(find.text('Subtitles: Off'), findsNothing);
 
       await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  /// Playing with the controls up, on a stream that is ready.
+  Future<void> play(WidgetTester tester, {Object? item}) async {
+    manager.bringup = const PlaybackBringupState(
+      phase: PlaybackBringupPhase.ready,
+    );
+    if (item != null) manager.queueService.setQueue([item]);
+    await mountPlayer(tester);
+    manager.state.setDuration(const Duration(minutes: 10));
+    manager.state.setPosition(const Duration(minutes: 5));
+    manager.state.setPlaying(true);
+    await tester.pump();
+    await tester.pump();
+  }
+
+  Future<void> useTv(WidgetTester tester) async {
+    PlatformDetection.setTvMode(true);
+    addTearDown(() => PlatformDetection.setTvMode(false));
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+  }
+
+  group('progress bar while watching', () {
+    final bar = find.byType(WatchingProgressBar);
+    bool shown(WidgetTester tester) =>
+        tester.widget<WatchingProgressBar>(bar).visible;
+
+    testWidgets('shows once the controls hide and goes when they return', (
+      tester,
+    ) async {
+      await useTv(tester);
+      await play(tester);
+      expect(shown(tester), isFalse);
+
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.byType(Slider), findsNothing);
+      expect(shown(tester), isTrue);
+      expect(tester.getRect(bar), const Rect.fromLTRB(0, 537, 960, 540));
+      expect(tester.widget<WatchingProgressBar>(bar).progress(), 0.5);
+
+      manager.state.setDuration(Duration.zero);
+      expect(
+        tester.widget<WatchingProgressBar>(bar).progress(),
+        isNull,
+        reason: 'live has no length',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(find.byType(Slider), findsOneWidget);
+      expect(shown(tester), isFalse);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('is gone with the setting off', (tester) async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.showWatchingProgress,
+        false,
+      );
+      await play(tester);
+      await tester.pump(const Duration(seconds: 10));
+      expect(bar, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('waits for the stream to be ready', (tester) async {
+      await play(tester);
+      await tester.pump(const Duration(seconds: 10));
+      expect(shown(tester), isTrue);
+      await tester.pumpWidget(const SizedBox());
+
+      manager.bringup = const PlaybackBringupState(
+        phase: PlaybackBringupPhase.opening,
+      );
+      // Its loading animation never settles.
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: [Locale('en')],
+          home: VideoPlayerScreen(),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pump();
+      expect(find.byType(Slider), findsNothing);
+      expect(shown(tester), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('stays away from the paused description', (tester) async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.showDescriptionOnPause,
+        true,
+      );
+      await play(tester, item: {'Name': 'Movie', 'Overview': 'A quiet story.'});
+      await tester.pump(const Duration(seconds: 10));
+      expect(shown(tester), isTrue);
+
+      manager.state.setPlaying(false);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(shown(tester), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('stays away while the controls are locked', (tester) async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.osdLockEnabled,
+        true,
+      );
+      await play(tester);
+      await tester.tap(find.byIcon(Icons.lock_outline));
+      await tester.pump();
+      expect(find.byType(Slider), findsNothing);
+      expect(shown(tester), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('stays away from a pre-roll', (tester) async {
+      await play(
+        tester,
+        item: const AggregatedItem(
+          id: 'short',
+          serverId: 'server',
+          rawData: {'Id': 'short', '__moonfinIsPreroll': true},
+        ),
+      );
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.byType(Slider), findsNothing);
+      expect(shown(tester), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('stays away from Next Up', (tester) async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.replaceSkipOutroWithNextUp,
+        true,
+      );
+      client.items.segments = [
+        segmentJson(id: 'outro', type: 'Outro', startMs: 3000, endMs: 600000),
+      ];
+      manager.queueService.setQueue([
+        for (final id in ['ep1', 'ep2'])
+          AggregatedItem(
+            id: id,
+            serverId: 'server',
+            rawData: {'Id': id, 'Type': 'Episode', 'SeriesId': 's', 'Name': id},
+          ),
+      ]);
+      await play(tester);
+      await tester.pump();
+      expect(find.byType(NextUpOverlay), findsOneWidget);
+      expect(find.byType(Slider), findsNothing);
+      expect(shown(tester), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('follows the receiver while casting', (tester) async {
+      final cast = GetIt.instance<CastService>() as _Cast;
+      await play(
+        tester,
+        item: const AggregatedItem(
+          id: 'movie',
+          serverId: 'server',
+          rawData: {'Id': 'movie', 'Type': 'Movie'},
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.cast));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Living Room'));
+      await tester.pump();
+      manager.state.setPlaying(false);
+      await tester.pumpAndSettle();
+      cast.remotePositionNotifier.value = 60 * 10000000;
+      await tester.pump();
+      expect(
+        tester.widget<WatchingProgressBar>(bar).progress(),
+        closeTo(0.1, 0.001),
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('stays out of the picture-in-picture window', (tester) async {
+      await play(tester);
+      await tester.pump(const Duration(seconds: 10));
+      expect(shown(tester), isTrue);
+
+      Future<void> inPiP(bool value) async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'org.moonfin.androidtv/pip',
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('onPiPChanged', value),
+          ),
+          (_) {},
+        );
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await inPiP(true);
+      expect(bar, findsNothing);
+      await inPiP(false);
+      await tester.pump(const Duration(seconds: 10));
+      expect(shown(tester), isTrue);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('dims in HDR like the controls', (tester) async {
+      manager.resolution = StreamResolutionResult(
+        streamUrl: 'http://server/stream',
+        mediaSourceId: 'source',
+        playMethod: StreamPlayMethod.directPlay,
+        videoRangeType: 'HDR10',
+      );
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.hdrControlsDimming,
+        50,
+      );
+      await play(tester);
+      expect(
+        find.ancestor(of: bar, matching: find.byType(ColorFiltered)),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('position ticks leave the player alone', (tester) async {
+      await play(tester);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      final rebuilt = <Type>[];
+      debugOnRebuildDirtyWidget = (e, _) => rebuilt.add(e.widget.runtimeType);
+      try {
+        manager.state.setPosition(const Duration(minutes: 6));
+        await tester.pump();
+        await tester.pump();
+      } finally {
+        debugOnRebuildDirtyWidget = null;
+      }
+      expect(rebuilt, isNot(contains(VideoPlayerScreen)));
+      expect(rebuilt, isNot(contains(WatchingProgressBar)));
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('countdown to the controls hiding', () {
+    final pill = find.descendant(
+      of: find.byType(HideCountdownPill),
+      matching: find.byType(CustomPaint),
+    );
+
+    /// The painted width.
+    double width(WidgetTester tester) {
+      var width = -1.0;
+      expect(
+        pill,
+        paints..something((method, arguments) {
+          if (method != #drawRRect) return false;
+          width = (arguments.first as RRect).width;
+          return true;
+        }),
+      );
+      return width;
+    }
+
+    setUp(
+      () => GetIt.instance<UserPreferences>().set(
+        UserPreferences.controlsHideDelay,
+        5000,
+      ),
+    );
+
+    for (final kids in [false, true]) {
+      testWidgets('runs out as the ${kids ? 'kids' : 'TV'} controls hide', (
+        tester,
+      ) async {
+        await useTv(tester);
+        await GetIt.instance<UserPreferences>().set(
+          UserPreferences.kidsModeEnabled,
+          kids,
+        );
+        await play(tester);
+        final playButton = find.byIcon(Icons.pause_rounded);
+        expect(playButton, findsOneWidget);
+        expect(width(tester), closeTo(120, 1));
+
+        final rect = tester.getRect(pill);
+        expect(rect.center.dx, 480);
+        expect(rect.bottom, lessThanOrEqualTo(540 - 4));
+        expect(
+          rect.top,
+          greaterThan(
+            tester
+                .getRect(
+                  find
+                      .ancestor(of: playButton, matching: find.byType(Row))
+                      .first,
+                )
+                .bottom,
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 2500));
+        expect(width(tester), closeTo(60, 2));
+        await tester.pump(const Duration(milliseconds: 2400));
+        expect(width(tester), lessThan(5));
+        expect(playButton, findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(playButton, findsNothing);
+        expect(pill, findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
+    testWidgets('starts over on a key press', (tester) async {
+      await useTv(tester);
+      await play(tester);
+      await tester.pump(const Duration(seconds: 4));
+      expect(width(tester), lessThan(30));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(width(tester), closeTo(120, 1));
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.byType(Slider), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('is gone while paused and back in full on resume', (
+      tester,
+    ) async {
+      await useTv(tester);
+      await play(tester);
+      manager.state.setPlaying(false);
+      await tester.pump();
+      await tester.pump();
+      expect(pill, findsNothing);
+      // A key while paused restarts the timer, which still hides nothing.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(pill, findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.byType(Slider), findsOneWidget);
+
+      manager.state.setPlaying(true);
+      await tester.pump();
+      await tester.pump();
+      expect(width(tester), closeTo(120, 1));
+      await tester.pump(const Duration(milliseconds: 5100));
+      expect(find.byType(Slider), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('is gone under a dialog, then shows the time left', (
+      tester,
+    ) async {
+      await play(tester);
+      final player = tester.element(find.byType(VideoPlayerScreen));
+      showDialog<void>(context: player, builder: (_) => const SizedBox());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(pill, findsNothing);
+      // The timer starts over at 5 seconds, so 2 of 5 have gone by now.
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 2));
+
+      Navigator.of(player).pop();
+      await tester.pump();
+      expect(width(tester), closeTo(72, 3));
+      await tester.pump(const Duration(milliseconds: 3100));
+      expect(find.byType(Slider), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a pause under a dialog hides the controls once it closes', (
+      tester,
+    ) async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.showDescriptionOnPause,
+        true,
+      );
+      await useTv(tester);
+      await play(tester, item: {'Name': 'Movie', 'Overview': 'A quiet story.'});
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      final player = tester.element(find.byType(VideoPlayerScreen));
+      showDialog<void>(context: player, builder: (_) => const SizedBox());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      manager.state.setPlaying(false);
+      // Never gets past here if the timer starts over without a delay.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(Slider), findsOneWidget);
+
+      Navigator.of(player).pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.byType(Slider), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('is gone while the seek bar is dragged', (tester) async {
+      await play(tester);
+      expect(pill, findsOneWidget);
+      final drag = await tester.startGesture(
+        tester.getCenter(find.byType(Slider)),
+      );
+      await drag.moveBy(const Offset(60, 0));
+      await tester.pump();
+      expect(pill, findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.byType(Slider), findsOneWidget);
+
+      await drag.up();
+      await tester.pump();
+      manager.state.setPosition(manager.seeks.last);
+      await tester.pump();
+      await tester.pump();
+      expect(width(tester), closeTo(120, 2));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
     });
   });
 }

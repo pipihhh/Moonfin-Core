@@ -12264,6 +12264,14 @@
     "@showChapterMarkersDescription": {
         "description": "Description for the chapter marks setting"
     },
+    "showWatchingProgress": "观看时显示进度条",
+    "@showWatchingProgress": {
+        "description": "Setting label for the thin progress bar the player keeps at the bottom edge while its controls are hidden"
+    },
+    "showWatchingProgressDescription": "播放控制栏收起后，在屏幕最下方保留一条细进度条",
+    "@showWatchingProgressDescription": {
+        "description": "Description for the progress bar while watching setting"
+    },
     "invertGestureIndicators": "反转手势指示器",
     "@invertGestureIndicators": {
         "description": "Setting title for inverting placement of brightness and volume gesture indicators"

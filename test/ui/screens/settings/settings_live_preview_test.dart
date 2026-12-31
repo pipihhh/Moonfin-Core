@@ -84,6 +84,7 @@ import 'package:moonfin/ui/widgets/playback/playback_time_row.dart';
 import 'package:moonfin/ui/widgets/playback/player_loading_overlay.dart';
 import 'package:moonfin/ui/widgets/playback/skip_segment_overlay.dart';
 import 'package:moonfin/ui/widgets/playback/trickplay.dart';
+import 'package:moonfin/ui/widgets/playback/watching_progress_bar.dart';
 import 'package:moonfin/ui/widgets/rating_display.dart';
 import 'package:moonfin/ui/widgets/seasonal/seasonal_effects.dart';
 import 'package:moonfin/ui/widgets/settings/preference_tiles.dart';
@@ -2759,6 +2760,41 @@ void main() {
     await pump();
     expect(find.text('PAUSED'), findsNothing);
     expect(controls, findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('the progress bar while watching shows with the controls away', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    SetupPreviewData.debugOverride = ValueNotifier(_fakeItems());
+    final controller = SettingsPreviewController()
+      ..focus(
+        const SettingsPreviewEntry(
+          title: 'Progress Bar While Watching',
+          prefKey: 'showWatchingProgress',
+        ),
+      );
+    expect(controller.scene, SettingsPreviewScene.player);
+    Future<void> pump() async {
+      await tester.pumpWidget(
+        host(
+          controller,
+          const SizedBox(width: 960, height: 600, child: SettingsLivePreview()),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+    }
+
+    await pump();
+    expect(find.byType(WatchingProgressBar), findsOneWidget);
+    expect(find.byType(Slider), findsNothing);
+
+    controller.tryValue('showWatchingProgress', false);
+    await pump();
+    expect(find.byType(WatchingProgressBar), findsNothing);
     debugDefaultTargetPlatformOverride = null;
   });
 

@@ -5236,6 +5236,14 @@
     "@showChapterMarkersDescription": {
         "description": "Description for the chapter marks setting"
     },
+    "showWatchingProgress": "Progress Bar While Watching",
+    "@showWatchingProgress": {
+        "description": "Setting label for the thin progress bar the player keeps at the bottom edge while its controls are hidden"
+    },
+    "showWatchingProgressDescription": "Keep a thin progress bar along the bottom edge while the player controls are hidden",
+    "@showWatchingProgressDescription": {
+        "description": "Description for the progress bar while watching setting"
+    },
     "osdLockButton": "OSD Lock Button",
     "@osdLockButton": {
         "description": "Setting for OSD lock button"
