@@ -21,7 +21,7 @@ class _FakePhone extends TvPhoneInput {
   bool connected = false;
 
   @override
-  Future<void> prepareCode() async {}
+  Future<void> start() async {}
 
   @override
   String? get url => address;

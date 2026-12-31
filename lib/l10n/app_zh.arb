@@ -21572,13 +21572,21 @@
     "@phoneInputPlaceholder": {
         "description": "Placeholder of the text box on the phone"
     },
-    "phoneInputIdleTitle": "请在电视上打开输入框",
+    "phoneInputIdleTitle": "可以遥控电视了",
     "@phoneInputIdleTitle": {
         "description": "Heading on the phone while the TV has nothing to type into"
     },
-    "phoneInputIdleHint": "选中搜索框或其他输入框并按确定，就能在这里打字了。密码和 PIN 码请用方向键在电视上输入。",
+    "phoneInputIdleHint": "用下面的按键操作电视。想打字时，在电视上选中输入框并按确定，这里就能输入。密码和 PIN 码请用按键输入。",
     "@phoneInputIdleHint": {
         "description": "Shown on the phone under phoneInputIdleTitle"
+    },
+    "phoneInputAwayTitle": "请在电视上打开 Moonfin",
+    "@phoneInputAwayTitle": {
+        "description": "Heading on the phone's page while the TV has another app or its home screen up"
+    },
+    "phoneInputAwayHint": "电视现在显示的不是 Moonfin。回到 Moonfin 后，这个页面会自动恢复。",
+    "@phoneInputAwayHint": {
+        "description": "Shown on the phone under phoneInputAwayTitle"
     },
     "phoneInputConnectedToTv": "已连接电视",
     "@phoneInputConnectedToTv": {

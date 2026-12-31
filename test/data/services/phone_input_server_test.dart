@@ -13,6 +13,7 @@ void main() {
   late List<String> texts;
   late List<PhoneKey> keys;
   late int submits;
+  late bool inFront;
   late HttpClient client;
   late PhoneInputServer server;
   late Object field;
@@ -24,6 +25,8 @@ void main() {
           title: title,
           idleTitle: 'Idle <i>',
           idleHint: 'Hint </script>',
+          awayTitle: 'Away <i>',
+          awayHint: 'Away hint </script>',
           placeholder: 'Type "x"',
           submitLabel: 'Done',
           clearLabel: 'Clear "all"',
@@ -38,6 +41,7 @@ void main() {
           homeLabel: 'Home',
         ),
         onKey: keys.add,
+        inFront: () => inFront,
         onPhoneChanged: onPhoneChanged,
       );
 
@@ -55,6 +59,7 @@ void main() {
     texts = [];
     keys = [];
     submits = 0;
+    inFront = true;
     client = HttpClient();
     server = build();
     field = attach();
@@ -262,6 +267,7 @@ void main() {
     fieldText = 'typed on\nthe TV';
 
     expect(await state(), {
+      'inFront': true,
       'session': before['session'],
       'text': 'typed on the TV',
     });
@@ -272,7 +278,7 @@ void main() {
     final old = (await state())['session'] as String;
     server.detach(field);
 
-    expect(await state(), {'session': null, 'text': ''});
+    expect(await state(), {'inFront': true, 'session': null, 'text': ''});
     expect(await pageState(), await state());
     final (status, body) = await postTo(old, 1, 'late', submit: true);
     expect(status, HttpStatus.conflict);
@@ -461,7 +467,7 @@ void main() {
     return port;
   }
 
-  test('uses the port it is given, or a free one when it is taken', () async {
+  test('uses the port it is given, or one close by when it stays taken', () async {
     expect(PhoneInputServer.defaultPort, 28096);
     final port = await freePort();
     final first = build();
@@ -473,7 +479,68 @@ void main() {
     await second.start(port: port);
 
     expect(first.port, port);
-    expect(second.port, allOf(isNotNull, isNot(port)));
+    expect(second.port, inInclusiveRange(port + 1, port + 20));
+  });
+
+  test('answers again after the system killed its socket', () async {
+    final port = await freePort();
+    await server.close();
+    late ServerSocket socket;
+    await IOOverrides.runZoned(
+      () => server.start(port: port),
+      serverSocketBind:
+          (address, at, {backlog = 0, v6Only = false, shared = false}) async =>
+              socket = await Zone.root.run(() => ServerSocket.bind(address, at)),
+    );
+    final before = await state();
+    await socket.close();
+    client.close(force: true);
+    client = HttpClient();
+    await expectLater(state(), throwsA(isA<SocketException>()));
+
+    await server.start(port: port);
+
+    expect(server.port, port);
+    expect(await state(), before);
+  });
+
+  test('starting again leaves a page that answers alone', () async {
+    final changes = <bool>[];
+    await server.close();
+    server = build(onPhoneChanged: () => changes.add(server.phoneConnected));
+    await server.start(port: 0);
+    final port = server.port;
+
+    await server.start(port: 0);
+
+    expect(server.port, port);
+    expect(changes, isEmpty);
+  });
+
+  test('stops waiting for a port once closed', () async {
+    final other = build();
+    unawaited(other.start(port: server.port!));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await other.close().timeout(const Duration(seconds: 1));
+    expect(other.port, isNull);
+  });
+
+  test('takes nothing while the app is not in front', () async {
+    final session = (await state())['session'] as String;
+    inFront = false;
+    const away = {'inFront': false, 'session': null, 'text': ''};
+    expect(await state(), away);
+    expect(await pageState(), away);
+    expect((await postTo(session, 1, 'x', submit: true)).$1, 409);
+    expect(await press('up', 1), 409);
+    expect(texts, isEmpty);
+    expect(keys, isEmpty);
+    expect(submits, 0);
+
+    inFront = true;
+    expect((await state())['session'], session);
+    expect(await press('up', 2), 200);
+    expect(keys, [PhoneKey.up]);
   });
 
   test('comes back at the same address under a connected phone', () async {

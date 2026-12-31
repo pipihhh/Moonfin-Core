@@ -6,6 +6,8 @@ class PhoneInputStrings {
     required this.title,
     required this.idleTitle,
     required this.idleHint,
+    required this.awayTitle,
+    required this.awayHint,
     required this.placeholder,
     required this.submitLabel,
     required this.clearLabel,
@@ -23,9 +25,13 @@ class PhoneInputStrings {
   /// Heading while there is a field to type into.
   final String title;
 
-  /// Shown while the TV has no field to type into, with how to get one.
+  /// Shown while only the keys work, with how to get a field to type into.
   final String idleTitle;
   final String idleHint;
+
+  /// Shown while the TV has something other than the app on screen.
+  final String awayTitle;
+  final String awayHint;
   final String placeholder;
   final String submitLabel;
 
@@ -99,8 +105,8 @@ input:placeholder-shown+#clear{visibility:hidden}
 #done:active{background:#4cc3ea}
 button:focus-visible{outline:3px solid var(--text);outline-offset:2px}
 .ring button:focus-visible{outline:0;background:#555}
-#idle{align-self:center}
-#idle p{margin-top:.5rem;color:var(--muted)}
+#idle,#away{align-self:center}
+#idle p,#away p{margin-top:.5rem;color:var(--muted)}
 #pad{border:0;padding:0;min-width:0;width:15rem;margin:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #pad:disabled{opacity:.4}
 #pad button{touch-action:none}
@@ -117,10 +123,10 @@ button:focus-visible{outline:3px solid var(--text);outline-offset:2px}
 .pair button{display:flex;align-items:center;justify-content:center;gap:.5rem;min-height:3.5rem;padding:.25rem .5rem;background:var(--field);border-radius:1.75rem;line-height:1.2}
 .pair svg{width:1.4rem;height:1.4rem}
 #pad button[data-down]{background:var(--accent);color:var(--ground)}
-#idle,#lost,body[data-state=idle] form,body[data-state=lost] #title{visibility:hidden}
-body[data-state=idle] #idle,body[data-state=lost] #lost{visibility:visible}
-body[data-state=idle] input+#clear{visibility:hidden}
-body[data-state=ready] .dot{border-color:var(--accent);background:var(--accent)}
+#idle,#away,#lost,body[data-state=idle] form,body[data-state=away] form,body[data-state=lost] #title{visibility:hidden}
+body[data-state=idle] #idle,body[data-state=away] #away,body[data-state=lost] #lost{visibility:visible}
+body[data-state=idle] input+#clear,body[data-state=away] input+#clear{visibility:hidden}
+body[data-state=ready] .dot,body[data-state=idle] .dot{border-color:var(--accent);background:var(--accent)}
 body[data-state=ready] input{animation:arrive .9s ease-out}
 body[data-state=lost] input{border:2px dashed var(--line);color:var(--muted);background:var(--ground)}
 body[data-state=lost] #done{color:var(--muted);background:var(--field)}
@@ -134,7 +140,7 @@ body[data-state=lost] .retry{visibility:visible}
   header{margin-bottom:.75rem}
   .head{margin-bottom:.625rem}
   h1{font-size:1.25rem}
-  #lost,#idle p{font-size:.9375rem}
+  #lost,#idle p,#away p{font-size:.9375rem}
   input{height:3.25rem}
   #clear{top:.125rem}
   #done{min-height:3rem;margin-top:.625rem}
@@ -171,6 +177,10 @@ body[data-state=lost] .retry{visibility:visible}
 <h1 id="idleTitle">${escape.convert(strings.idleTitle)}</h1>
 <p>${escape.convert(strings.idleHint)}</p>
 </section>
+<section id="away">
+<h1 id="awayTitle">${escape.convert(strings.awayTitle)}</h1>
+<p>${escape.convert(strings.awayHint)}</p>
+</section>
 </div>
 <fieldset id="pad" disabled>
 <div class="ring">
@@ -203,15 +213,16 @@ let sequence = 0;
 let edits = 0;
 let sends = 0;
 
-// ready: a field to type into. idle: none on the TV now. lost: no answer. A
+// ready: a field to type into. idle: none on the TV now, but the keys work.
+// away: the TV shows something else, and takes nothing. lost: no answer. A
 // field stays usable while lost, so a short network drop doesn't close the
 // phone's keyboard or interrupt typing.
 function show(state) {
   if (document.body.dataset.state === state) return;
-  pad.disabled = state === 'lost';
+  pad.disabled = state === 'lost' || state === 'away';
   if (pad.disabled) release();
   document.body.dataset.state = state;
-  const heading = {ready: 'title', idle: 'idleTitle', lost: 'lost'}[state];
+  const heading = {ready: 'title', idle: 'idleTitle', away: 'awayTitle', lost: 'lost'}[state];
   document.getElementById('spoken').textContent = document.getElementById(heading).textContent;
 }
 
@@ -264,7 +275,7 @@ function take(state, fresh) {
   } else if (fresh && !composing && !sending && !unsent) {
     setText(state.text);
   }
-  show(session ? 'ready' : 'idle');
+  show(!state.inFront ? 'away' : session ? 'ready' : 'idle');
   send();
 }
 
@@ -439,11 +450,12 @@ async function press(key) {
   pressing = true;
   if (navigator.vibrate) navigator.vibrate(10);
   try {
-    await ask(location.pathname + '/key', {
+    const {state} = await ask(location.pathname + '/key', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({client, sequence: ++keySequence, key})
     }, undefined, 1000);
+    if (state) take(state, false);
   } catch (e) {
     release();
     pollNow();

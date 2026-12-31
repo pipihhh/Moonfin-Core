@@ -683,6 +683,6 @@ class _FakePhoneInput extends TvPhoneInput {
   bool get phoneConnected => connected;
 
   @override
-  Future<void> prepareCode() async {}
+  Future<void> start() async {}
 }
 

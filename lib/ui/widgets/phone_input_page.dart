@@ -45,7 +45,7 @@ class _PhoneInputPageState extends State<PhoneInputPage> {
   @override
   void initState() {
     super.initState();
-    unawaited(widget.phone.prepareCode());
+    unawaited(widget.phone.start());
   }
 
   @override

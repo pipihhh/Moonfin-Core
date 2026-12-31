@@ -12,7 +12,7 @@ import '../../util/lan_address.dart';
 import '../widgets/phone_input_page.dart';
 
 /// Typing on this TV and moving around it from a phone. The page the phone
-/// opens is served for as long as Moonfin is on screen, always at the same
+/// opens is served from launch until Moonfin is closed, always at the same
 /// address, so scanning the code once is enough. The keyboard that is open gets
 /// what's typed there.
 class TvPhoneInput extends ChangeNotifier
@@ -21,13 +21,19 @@ class TvPhoneInput extends ChangeNotifier
   TvPhoneInput({this.port = PhoneInputServer.defaultPort}) {
     WidgetsBinding.instance.addObserver(this);
     final state = WidgetsBinding.instance.lifecycleState;
-    if (state == null || state == AppLifecycleState.resumed) _resume();
+    if (state != null) didChangeAppLifecycleState(state);
   }
 
   /// The secret part of the address. Anyone on the network who has it can control
   /// this TV, so it stays on this device and out of the synced settings.
   @visibleForTesting
   static const tokenKey = 'phone_input_token';
+
+  /// The port that was free when [port] wasn't. Phones know the page by it.
+  @visibleForTesting
+  static const portKey = 'phone_input_port';
+
+  static const _retryAfter = Duration(seconds: 5);
 
   /// The words on the phone's page. The app keeps them in its language.
   static AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
@@ -42,8 +48,13 @@ class TvPhoneInput extends ChangeNotifier
 
   final int port;
 
-  /// Null until the code has been shown once, as no phone knows the address.
   PhoneInputServer? _server;
+
+  /// Null while Android runs the app without a screen, for its media service.
+  /// The page has nothing to control until there is one.
+  AppLifecycleState? _state;
+  bool _serving = false;
+  Timer? _retry;
   ({
     String Function() readText,
     ValueChanged<String> onText,
@@ -64,54 +75,66 @@ class TvPhoneInput extends ChangeNotifier
 
   PreferenceStore get _store => GetIt.instance<PreferenceStore>();
 
+  /// A dialog of the system on top leaves the app in front.
+  bool get _inFront =>
+      _state == AppLifecycleState.resumed ||
+      _state == AppLifecycleState.inactive;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    switch (state) {
-      case AppLifecycleState.resumed:
-        _resume();
-      case AppLifecycleState.paused:
-      case AppLifecycleState.detached:
-        unawaited(_server?.close());
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.hidden:
+    _state = state;
+    if (state == AppLifecycleState.detached) {
+      _stop();
+    } else if (!_serving || state == AppLifecycleState.resumed) {
+      if (!CustomTVTextField.usesSystemKeyboard()) unawaited(start());
     }
   }
 
-  void _resume() {
-    if (CustomTVTextField.usesSystemKeyboard()) return;
-    final token = _store.getString(tokenKey);
-    if (token != null) unawaited(_start(token));
+  void _stop() {
+    _serving = false;
+    _retry?.cancel();
+    unawaited(_server?.close());
   }
 
-  /// Gets [url] ready for the code. The first time makes the address up.
-  Future<void> prepareCode() {
+  String _token() {
     var token = _store.getString(tokenKey);
     if (token == null) {
       token = PhoneInputServer.newToken();
       unawaited(_store.setString(tokenKey, token));
     }
-    return _start(token);
+    return token;
   }
 
-  Future<void> _start(String token) async {
+  /// Makes sure the page answers and [url] is right, and keeps trying until
+  /// then.
+  Future<void> start() async {
+    _serving = true;
     final server = _server ??= PhoneInputServer(
-      token: token,
+      token: _token(),
       strings: _strings,
       onPhoneChanged: notifyListeners,
       onKey: _press,
+      inFront: () => _inFront,
     );
     _attach();
+    final wanted = _store.getInt(portKey) ?? port;
     String? url;
     try {
-      await server.start(port: port);
-      // The TV can be on another network than the last time.
+      await server.start(port: wanted);
       final open = server.port;
-      if (open != null) url = (await lanUrls(open, server.path)).firstOrNull;
+      if (open != null) {
+        if (open != wanted) unawaited(_store.setInt(portKey, open));
+        // The TV can be on another network than the last time.
+        url = (await lanUrls(open, server.path)).firstOrNull;
+      }
     } catch (_) {
       // The code's page is the only place that says so.
     }
+    if (!_serving) return;
     _url = url;
     _failed = url == null;
+    _retry?.cancel();
+    if (_failed) _retry = Timer(_retryAfter, start);
     notifyListeners();
   }
 
@@ -119,6 +142,8 @@ class TvPhoneInput extends ChangeNotifier
     title: l10n.phoneInputTitle,
     idleTitle: l10n.phoneInputIdleTitle,
     idleHint: l10n.phoneInputIdleHint,
+    awayTitle: l10n.phoneInputAwayTitle,
+    awayHint: l10n.phoneInputAwayHint,
     placeholder: l10n.phoneInputPlaceholder,
     submitLabel: l10n.done,
     clearLabel: l10n.clear,
@@ -185,7 +210,7 @@ class TvPhoneInput extends ChangeNotifier
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    unawaited(_server?.close());
+    _stop();
     super.dispose();
   }
 }

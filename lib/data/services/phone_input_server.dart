@@ -22,6 +22,7 @@ class PhoneInputServer {
     required String token,
     required this.strings,
     required this.onKey,
+    required this.inFront,
     this.onPhoneChanged,
   }) : path = '/$token';
 
@@ -30,6 +31,13 @@ class PhoneInputServer {
 
   /// Room for the field's text twice, before and after an edit.
   static const _maxBodyBytes = 32 * 1024;
+
+  /// How long to wait for a port in use. An app that was just closed can hold
+  /// on to it for a moment.
+  static const _portPatience = Duration(seconds: 5);
+
+  /// How many ports to try after the wanted one.
+  static const _otherPorts = 20;
 
   /// An open page asks about once a second.
   static const _phoneTimeout = Duration(seconds: 4);
@@ -40,12 +48,17 @@ class PhoneInputServer {
   /// Called for each key pressed on a phone, and again while it is held.
   final void Function(PhoneKey key) onKey;
 
+  /// Whether the TV shows the app. While it doesn't, nothing from a phone is let
+  /// through, as nobody would see what it does.
+  final bool Function() inFront;
+
   /// Called each time [phoneConnected] changes, also from within [close].
   final void Function()? onPhoneChanged;
 
   Future<void> _work = Future.value();
   bool _open = false;
   HttpServer? _server;
+  int? _port;
   _Field? _field;
 
   /// The last key taken from each phone.
@@ -53,7 +66,7 @@ class PhoneInputServer {
   Timer? _phone;
 
   /// Null until started and once closed.
-  int? get port => _open ? _server?.port : null;
+  int? get port => _open ? _port : null;
 
   /// Whether a phone has the page open and in front.
   bool get phoneConnected => _phone != null;
@@ -66,8 +79,9 @@ class PhoneInputServer {
     ).join();
   }
 
-  /// Takes any free port when [port] is in use. May be called again after
-  /// [close], and keeps the attached field.
+  /// Makes sure the page answers, and starts again if it no longer does. Takes
+  /// another port when [port] stays in use. May be called again after [close],
+  /// and keeps the attached field.
   Future<void> start({int port = defaultPort}) {
     _open = true;
     return _queue(() => _start(port));
@@ -77,11 +91,14 @@ class PhoneInputServer {
   Future<void> close() {
     _open = false;
     _setPhone(null);
-    return _queue(() async {
-      final server = _server;
-      _server = null;
-      await server?.close(force: true);
-    });
+    return _queue(_shut);
+  }
+
+  Future<void> _shut() async {
+    final server = _server;
+    _server = null;
+    _port = null;
+    await server?.close(force: true);
   }
 
   /// Starting and closing wait for each other, or a restart would find its own
@@ -93,16 +110,63 @@ class PhoneInputServer {
   }
 
   Future<void> _start(int port) async {
-    if (!_open || _server != null) return;
-    HttpServer server;
-    try {
-      server = await HttpServer.bind(InternetAddress.anyIPv4, port);
-    } on SocketException {
-      server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    if (!_open) return;
+    if (_port case final open?) {
+      if (await _answers(open)) return;
+      await _shut();
     }
+    final server = await _bind(port);
     // When closed meanwhile, the close waiting in line shuts it down.
     _server = server;
-    server.listen(_handle);
+    _port = server?.port;
+    // A socket the system kills is replaced by the next [start].
+    server?.listen(_handle, onError: (_) {});
+  }
+
+  /// Null when closed while waiting for [port].
+  Future<HttpServer?> _bind(int port) async {
+    final waited = Stopwatch()..start();
+    while (_open) {
+      try {
+        return await HttpServer.bind(InternetAddress.anyIPv4, port);
+      } on SocketException {
+        if (waited.elapsed >= _portPatience) break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    if (!_open) return null;
+    // Close by rather than any free one. Those are handed out to outgoing
+    // connections too, so it could be taken at the next launch.
+    for (var other = port + 1; other < port + _otherPorts; other++) {
+      try {
+        return await HttpServer.bind(InternetAddress.anyIPv4, other);
+      } on SocketException {
+        continue;
+      }
+    }
+    return HttpServer.bind(InternetAddress.anyIPv4, port + _otherPorts);
+  }
+
+  /// Whether a request still gets through. The system can kill the socket of an
+  /// app it froze without the app hearing of it. Asks outside the secret path,
+  /// so it doesn't count as a phone.
+  static Future<bool> _answers(int port) async {
+    const patience = Duration(seconds: 2);
+    Socket? socket;
+    try {
+      socket = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        port,
+        timeout: patience,
+      );
+      socket.write('GET / HTTP/1.1\r\nHost: tv\r\nConnection: close\r\n\r\n');
+      await socket.first.timeout(patience);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      socket?.destroy();
+    }
   }
 
   /// The field phones type into from now on, replacing any earlier one.
@@ -159,7 +223,12 @@ class PhoneInputServer {
           ..write(jsonEncode({..._state(), 'taken': taken}));
       }
     } else if (request.method == 'POST' && isKey) {
-      response.statusCode = await _acceptKey(request);
+      final status = response.statusCode = await _acceptKey(request);
+      if (status == HttpStatus.conflict) {
+        response
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode(_state()));
+      }
     } else {
       response.statusCode = HttpStatus.methodNotAllowed;
     }
@@ -168,7 +237,7 @@ class PhoneInputServer {
     } catch (_) {}
     // Submitting may lead the app to close this server, so the phone gets its
     // answer first. The field can be gone by then.
-    if (submitted != null && submitted == _field) submitted.onSubmit();
+    if (submitted != null && submitted == _openField) submitted.onSubmit();
   }
 
   /// Returns the status, the field when it is to be submitted, and on a conflict
@@ -195,7 +264,7 @@ class PhoneInputServer {
     if (!_open) return (HttpStatus.gone, null, null);
     // Typed for an earlier field, which this one must not receive. The body can
     // take a while to arrive, so this looks only now.
-    final field = _field;
+    final field = _openField;
     if (field == null || session != field.session) {
       return (HttpStatus.conflict, null, null);
     }
@@ -228,6 +297,7 @@ class PhoneInputServer {
       return HttpStatus.badRequest;
     }
     if (!_open) return HttpStatus.gone;
+    if (!inFront()) return HttpStatus.conflict;
     // One that was overtaken is too late to act on.
     final last = _lastKeys[client];
     if (last != null && sequence <= last) return HttpStatus.ok;
@@ -247,9 +317,13 @@ class PhoneInputServer {
     return jsonDecode(utf8.decode(body.takeBytes())) as Map<String, dynamic>;
   }
 
-  Map<String, String?> _state() {
-    final field = _field;
+  /// The field phones can type into now.
+  _Field? get _openField => inFront() ? _field : null;
+
+  Map<String, Object?> _state() {
+    final field = _openField;
     return {
+      'inFront': inFront(),
       'session': field?.session,
       'text': field == null ? '' : _oneLine(field.readText()),
     };

@@ -21150,13 +21150,21 @@
     "@phoneInputPlaceholder": {
         "description": "Placeholder of the text box on the phone"
     },
-    "phoneInputIdleTitle": "Open a text box on the TV",
+    "phoneInputIdleTitle": "The remote is ready",
     "@phoneInputIdleTitle": {
         "description": "Heading on the phone while the TV has nothing to type into"
     },
-    "phoneInputIdleHint": "Go to a search box or another text box and press OK, and you can type here. Enter passwords and PINs on the TV with the arrow keys.",
+    "phoneInputIdleHint": "Use the keys below. To type here, select a text box on the TV and press OK. Enter passwords and PINs with the keys.",
     "@phoneInputIdleHint": {
         "description": "Shown on the phone under phoneInputIdleTitle"
+    },
+    "phoneInputAwayTitle": "Open Moonfin on the TV",
+    "@phoneInputAwayTitle": {
+        "description": "Heading on the phone's page while the TV has another app or its home screen up"
+    },
+    "phoneInputAwayHint": "The TV is showing something else now. This page works again as soon as Moonfin is back on screen.",
+    "@phoneInputAwayHint": {
+        "description": "Shown on the phone under phoneInputAwayTitle"
     },
     "phoneInputConnectedToTv": "Connected to the TV",
     "@phoneInputConnectedToTv": {
